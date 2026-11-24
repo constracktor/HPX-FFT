@@ -2,10 +2,12 @@
 #include "../../core/include/hpxfft/util/adapter_fftw.hpp"
 #include "../../core/include/hpxfft/util/blocks.hpp"
 #include "../../core/include/hpxfft/util/real_length.hpp"
+#include "../../core/include/hpxfft/util/transpose.hpp"
 #include "../../core/include/hpxfft/util/vector_2d.hpp"
 #include "../../core/include/hpxfft/util/vector_3d.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <cstddef>
 #include <hpx/serialization/input_archive.hpp>
 #include <hpx/serialization/output_archive.hpp>
 #include <hpx/serialization/serialize.hpp>
@@ -232,4 +234,46 @@ TEST_CASE("real_length derives or validates the real row length", "[util][real_l
     REQUIRE(real_length(1, 1, "nz") == 1);
     REQUIRE_THROWS_WITH(real_length(5, 6, "nz"), Catch::Matchers::ContainsSubstring("nz does not match"));
     REQUIRE_THROWS_AS(real_length(5, 12, "ny"), std::invalid_argument);
+}
+
+TEST_CASE("transpose_complex transposes complex matrices with padded leading dimensions")
+{
+    // shapes around the tile edge, with leading dimensions larger than the matrix
+    const std::size_t shapes[][2] = {
+        { 1, 1 }, { 1, 9 }, { 9, 1 }, { 7, 8 }, { 8, 8 }, { 8, 9 }, { 17, 33 }, { 64, 5 }
+    };
+    for (const auto &shape : shapes)
+    {
+        const std::size_t rows = shape[0];
+        const std::size_t cols = shape[1];
+        const std::size_t src_ld = 2 * cols + 6;
+        const std::size_t dst_ld = 2 * rows + 4;
+        std::vector<double> src(rows * src_ld, -1.0);
+        std::vector<double> dst(cols * dst_ld, -1.0);
+        for (std::size_t r = 0; r < rows; ++r)
+        {
+            for (std::size_t c = 0; c < cols; ++c)
+            {
+                src[r * src_ld + 2 * c] = double(r * 1000 + c);
+                src[r * src_ld + 2 * c + 1] = double(r * 1000 + c) + 0.5;
+            }
+        }
+        hpxfft::util::transpose_complex(src.data(), src_ld, dst.data(), dst_ld, rows, cols);
+        bool equal = true;
+        for (std::size_t c = 0; c < cols; ++c)
+        {
+            for (std::size_t r = 0; r < rows; ++r)
+            {
+                equal = equal && dst[c * dst_ld + 2 * r] == double(r * 1000 + c)
+                        && dst[c * dst_ld + 2 * r + 1] == double(r * 1000 + c) + 0.5;
+            }
+            // the padding of the destination rows is not written
+            for (std::size_t k = 2 * rows; k < dst_ld; ++k)
+            {
+                equal = equal && dst[c * dst_ld + k] == -1.0;
+            }
+        }
+        INFO("rows " << rows << " cols " << cols);
+        CHECK(equal);
+    }
 }
