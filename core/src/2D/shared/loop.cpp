@@ -2,6 +2,7 @@
 
 #include "../../../include/hpxfft/util/real_length.hpp"
 #include "../../../include/hpxfft/util/transform_guard.hpp"
+#include "../../../include/hpxfft/util/transpose.hpp"
 #include <hpx/parallel/algorithms/for_loop.hpp>
 
 // FFT backend
@@ -16,43 +17,42 @@ void hpxfft::fft2D::shared::loop::fft_1d_c2c_inplace(const std::size_t i)
                              reinterpret_cast<fftw_complex *>(trans_values_vec_.row(i)));
 }
 
-// transpose with write running index
-void hpxfft::fft2D::shared::loop::transpose_shared_y_to_x(const std::size_t index)
+// Transposes the columns [tile * transpose_tile, (tile + 1) * transpose_tile) of the source matrix (see
+// transpose_complex), y-direction to x-direction: trans(y, x) = values(x, y)
+void hpxfft::fft2D::shared::loop::transpose_shared_y_to_x(const std::size_t tile)
 {
-    for (std::size_t index_trans = 0; index_trans < dim_c_x_; ++index_trans)
-    {
-        trans_values_vec_(index, 2 * index_trans) = values_vec_(index_trans, 2 * index);
-        trans_values_vec_(index, 2 * index_trans + 1) = values_vec_(index_trans, 2 * index + 1);
-    }
+    const std::size_t first = tile * hpxfft::util::transpose_tile;
+    const std::size_t count = std::min(hpxfft::util::transpose_tile, dim_c_y_ - first);
+    hpxfft::util::transpose_complex(
+        values_vec_.row(0) + 2 * first,
+        values_vec_.n_col(),
+        trans_values_vec_.row(first),
+        trans_values_vec_.n_col(),
+        dim_c_x_,
+        count);
 }
 
-// void hpxfft::fft2D::shared::loop::transpose_shared_x_to_y(const std::size_t index)
-// {
-//     for( std::size_t index_trans = 0; index_trans < dim_c_y_; ++index_trans)
-//     {
-//         values_vec_(index, 2 * index_trans) = trans_values_vec_(index_trans, 2 * index);
-//         values_vec_(index, 2 * index_trans + 1) = trans_values_vec_(index_trans, 2 * index + 1);
-//     }
-// }
-
-// transpose with read running index
-// void hpxfft::fft2D::shared::loop::transpose_shared_y_to_x(const std::size_t index_trans)
-// {
-//     for( std::size_t index = 0; index < dim_c_y_; ++index)
-//     {
-//         trans_values_vec_(index, 2 * index_trans) = values_vec_(index_trans, 2 * index);
-//         trans_values_vec_(index, 2 * index_trans + 1) = values_vec_(index_trans, 2 * index + 1);
-//     }
-// }
-
-void hpxfft::fft2D::shared::loop::transpose_shared_x_to_y(const std::size_t index_trans)
+// x-direction to y-direction: values(x, y) = trans(y, x)
+void hpxfft::fft2D::shared::loop::transpose_shared_x_to_y(const std::size_t tile)
 {
-    for (std::size_t index = 0; index < dim_c_x_; ++index)
-    {
-        values_vec_(index, 2 * index_trans) = trans_values_vec_(index_trans, 2 * index);
-        values_vec_(index, 2 * index_trans + 1) = trans_values_vec_(index_trans, 2 * index + 1);
-    }
+    const std::size_t first = tile * hpxfft::util::transpose_tile;
+    const std::size_t count = std::min(hpxfft::util::transpose_tile, dim_c_x_ - first);
+    hpxfft::util::transpose_complex(
+        trans_values_vec_.row(0) + 2 * first,
+        trans_values_vec_.n_col(),
+        values_vec_.row(first),
+        values_vec_.n_col(),
+        dim_c_y_,
+        count);
 }
+
+namespace
+{
+std::size_t tile_count(const std::size_t n)
+{
+    return (n + hpxfft::util::transpose_tile - 1) / hpxfft::util::transpose_tile;
+}
+}  // namespace
 
 // 2D FFT algorithm
 hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::loop::fft_2d_r2c_par()
@@ -75,7 +75,7 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::loop::fft_2d_r2c_par()
     hpx::experimental::for_loop(
         hpx::execution::par,
         0,
-        dim_c_y_,
+        tile_count(dim_c_y_),
         [&](auto i)
         {
             // transpose from y-direction to x-direction
@@ -97,7 +97,7 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::loop::fft_2d_r2c_par()
     hpx::experimental::for_loop(
         hpx::execution::par,
         0,
-        dim_c_y_,
+        tile_count(dim_c_x_),
         [&](auto i)
         {
             // transpose from x-direction to y-direction
@@ -127,7 +127,7 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::loop::fft_2d_r2c_seq()
         fft_1d_r2c_inplace(i);
     }
     auto start_first_trans = t_.now();
-    for (std::size_t i = 0; i < dim_c_y_; ++i)
+    for (std::size_t i = 0; i < tile_count(dim_c_y_); ++i)
     {
         // transpose from y-direction to x-direction
         transpose_shared_y_to_x(i);
@@ -140,7 +140,7 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::loop::fft_2d_r2c_seq()
         fft_1d_c2c_inplace(i);
     }
     auto start_second_trans = t_.now();
-    for (std::size_t i = 0; i < dim_c_y_; ++i)
+    for (std::size_t i = 0; i < tile_count(dim_c_x_); ++i)
     {
         // transpose from x-direction to y-direction
         transpose_shared_x_to_y(i);

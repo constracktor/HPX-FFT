@@ -35,13 +35,9 @@ struct loop
     void fft_1d_r2c_inplace(const std::size_t i);
     void fft_1d_c2c_inplace(const std::size_t i);
 
-    // transpose
-    // transpose with write running index
-    void transpose_shared_y_to_x(const std::size_t index);
-    // void transpose_shared_y_to_x(const std::size_t index_trans);
-    //  transpose with read running index
-    // void transpose_shared_x_to_y(const std::size_t index);
-    void transpose_shared_x_to_y(const std::size_t index_trans);
+    // transpose of one tile of transpose_tile columns of the source (see util/transpose.hpp)
+    void transpose_shared_y_to_x(const std::size_t tile);
+    void transpose_shared_x_to_y(const std::size_t tile);
 
   private:
     // parameters

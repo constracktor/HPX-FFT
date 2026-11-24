@@ -5,6 +5,7 @@
 #include "../../util/adapter_fftw.hpp"
 #include "../../util/measurement.hpp"  // for hpxfft::util::get_measurement
 #include "../../util/real.hpp"
+#include "../../util/transpose.hpp"
 #include "../../util/vector_3d.hpp"              // for hpxfft::util::vector_3d
 #include <hpx/timing/high_resolution_timer.hpp>  // for hpx::chrono::high_resolution_timer
 
@@ -72,55 +73,42 @@ inline void hpxfft::fft3D::shared::base::fft_1d_c2c_x_inplace(const std::size_t 
                                     reinterpret_cast<fftw_complex *>(values_vec_.vector_z(i, j)));
 }
 
+// Each permutation is a transpose of one 2D slice of complex values, done in tiles (see transpose_complex).
 inline void hpxfft::fft3D::shared::base::permute_shared_x_z_y(const std::size_t slice_x)
 {
-    const std::size_t n_x = values_vec_.n_x();
+    // permuted(slice_x, z, y) = values(slice_x, y, z)
     const std::size_t n_y = values_vec_.n_y();
-    const std::size_t n_z = values_vec_.n_z();
-    const std::size_t n_z_c = n_z / 2;
-
-    for (std::size_t index_y = 0; index_y < n_y; ++index_y)
-    {
-        for (std::size_t index_z = 0; index_z < n_z_c; ++index_z)
-        {
-            permuted_vec_(slice_x, index_z, 2 * index_y) = values_vec_(slice_x, index_y, 2 * index_z);
-            permuted_vec_(slice_x, index_z, 2 * index_y + 1) = values_vec_(slice_x, index_y, 2 * index_z + 1);
-        }
-    }
+    const std::size_t n_z_c = values_vec_.n_z() / 2;
+    hpxfft::util::transpose_complex(
+        &values_vec_(slice_x, 0, 0), values_vec_.n_z(), &permuted_vec_(slice_x, 0, 0), permuted_vec_.n_z(), n_y, n_z_c);
 }
 
 inline void hpxfft::fft3D::shared::base::permute_shared_z_y_x(const std::size_t slice_y)
 {
+    // values(z, slice_y, x) = permuted(x, slice_y, z)
     const std::size_t n_x = permuted_vec_.n_x();
-    const std::size_t n_y = permuted_vec_.n_y();
-    const std::size_t n_z = permuted_vec_.n_z();
-    const std::size_t n_z_c = n_z / 2;
-
-    for (std::size_t index_x = 0; index_x < n_x; ++index_x)
-    {
-        for (std::size_t index_z = 0; index_z < n_z_c; ++index_z)
-        {
-            values_vec_(index_z, slice_y, 2 * index_x) = permuted_vec_(index_x, slice_y, 2 * index_z);
-            values_vec_(index_z, slice_y, 2 * index_x + 1) = permuted_vec_(index_x, slice_y, 2 * index_z + 1);
-        }
-    }
+    const std::size_t n_z_c = permuted_vec_.n_z() / 2;
+    hpxfft::util::transpose_complex(
+        &permuted_vec_(0, slice_y, 0),
+        permuted_vec_.n_y() * permuted_vec_.n_z(),
+        &values_vec_(0, slice_y, 0),
+        values_vec_.n_y() * values_vec_.n_z(),
+        n_x,
+        n_z_c);
 }
 
 inline void hpxfft::fft3D::shared::base::permute_shared_z_x_y(const std::size_t slice_x)
 {
-    const std::size_t n_x = values_vec_.n_x();
+    // permuted(z, slice_x, y) = values(slice_x, y, z)
     const std::size_t n_y = values_vec_.n_y();
-    const std::size_t n_z = values_vec_.n_z();
-    const std::size_t n_z_c = n_z / 2;
-
-    for (std::size_t index_y = 0; index_y < n_y; ++index_y)
-    {
-        for (std::size_t index_z = 0; index_z < n_z_c; ++index_z)
-        {
-            permuted_vec_(index_z, slice_x, 2 * index_y) = values_vec_(slice_x, index_y, 2 * index_z);
-            permuted_vec_(index_z, slice_x, 2 * index_y + 1) = values_vec_(slice_x, index_y, 2 * index_z + 1);
-        }
-    }
+    const std::size_t n_z_c = values_vec_.n_z() / 2;
+    hpxfft::util::transpose_complex(
+        &values_vec_(slice_x, 0, 0),
+        values_vec_.n_z(),
+        &permuted_vec_(0, slice_x, 0),
+        permuted_vec_.n_y() * permuted_vec_.n_z(),
+        n_y,
+        n_z_c);
 }
 }  // namespace hpxfft::fft3D::shared
 #endif  // hpxfft_shared_3D_H_INCLUDED
