@@ -111,13 +111,19 @@ void hpxfft::fft2D::shared::loop::initialize(vector_2d values_vec, const std::st
     // move data into own data structure
     values_vec_ = std::move(values_vec);
     // parameters
+    if (values_vec_.n_col() % 2 != 0)
+    {
+        // the strided plans address the rows in whole complex values
+        throw std::invalid_argument("the row length (n_col) of the 2D shared loop must be even");
+    }
     dim_c_x_ = values_vec_.n_row();
     dim_c_y_ = values_vec_.n_col() / 2;
     dim_r_y_ = hpxfft::util::real_length(dim_c_y_, ny, "ny");
-    constexpr std::size_t max_int = std::numeric_limits<int>::max();
-    if (dim_c_x_ > max_int || dim_c_y_ > max_int)
+    // FFTW doubles the strides internally (complex values are pairs of doubles), so they must stay below INT_MAX / 2
+    constexpr std::size_t max_stride = std::numeric_limits<int>::max() / 2;
+    if (dim_c_x_ > max_stride || dim_c_y_ > max_stride)
     {
-        throw std::invalid_argument("the 2D shared loop supports dimensions up to INT_MAX");
+        throw std::invalid_argument("the 2D shared loop supports dimensions up to INT_MAX / 2");
     }
     // FFTW planning with measure or higher overwrites the arrays it plans with, so the plans are made on a scratch
     // array of the same shape (the plans can be executed on any array with this layout and alignment)
@@ -198,7 +204,14 @@ void hpxfft::fft2D::shared::loop::write_plans_to_file(std::string file_path)
     // Write second plan
     fprintf(file_name, "FFTW c2c strided plan of the columns (%zu rows):\n", dim_c_x_);
     fft_c2c_columns_.print_plan(file_name);
-    fprintf(file_name, "\n\n");
+    fprintf(file_name, "\n");
+    if (dim_c_y_ > column_block && dim_c_y_ % column_block > 0)
+    {
+        fprintf(file_name, "FFTW c2c strided plan of the last %zu columns:\n", dim_c_y_ % column_block);
+        fft_c2c_tail_.print_plan(file_name);
+        fprintf(file_name, "\n");
+    }
+    fprintf(file_name, "\n");
     // Close file
     fclose(file_name);
 }
