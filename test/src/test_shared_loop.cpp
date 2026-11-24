@@ -4,6 +4,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <hpx/hpx_init.hpp>
+#include <stdexcept>
+#include <string>
 
 using hpxfft::fft2D::shared::loop;
 using real = double;
@@ -54,15 +56,18 @@ int entrypoint_test1(int argc, char *argv[])
     REQUIRE(out2 == expected_output);
 
     // against the naive DFT; the columns are transformed in blocks (32 columns with a tail block, or fewer in total)
-    const std::size_t shapes[][2] = { { 12, 10 }, { 5, 62 }, { 9, 64 }, { 8, 70 }, { 6, 130 } };
+    const std::size_t shapes[][2] = { { 12, 10 }, { 1, 10 }, { 5, 62 }, { 9, 64 }, { 4, 126 }, { 8, 70 }, { 6, 130 } };
     for (const auto &shape : shapes)
     {
         const std::size_t nx = shape[0];
         const std::size_t ny = shape[1];
         const std::size_t dcy = ny / 2 + 1;
         reference::rfft2 ref(nx, ny);
-        for (bool par : { false, true })
+        for (int variant = 0; variant < 4; ++variant)
         {
+            // estimate and measure plans, sequential and parallel transform
+            const bool par = variant % 2 == 1;
+            const std::string flag = variant < 2 ? "estimate" : "measure";
             hpxfft::fft2D::shared::vector_2d input(nx, 2 * dcy, 0.0);
             for (std::size_t x = 0; x < nx; ++x)
             {
@@ -72,7 +77,7 @@ int entrypoint_test1(int argc, char *argv[])
                 }
             }
             loop fft;
-            fft.initialize(std::move(input), "estimate", ny);
+            fft.initialize(std::move(input), flag, ny);
             hpxfft::fft2D::shared::vector_2d out = par ? fft.fft_2d_r2c_par() : fft.fft_2d_r2c_seq();
             double max_error = 0.0;
             for (std::size_t x = 0; x < nx; ++x)
@@ -84,9 +89,16 @@ int entrypoint_test1(int argc, char *argv[])
                         std::max(max_error, std::abs(reference::cplx(out(x, 2 * y), out(x, 2 * y + 1)) - expected));
                 }
             }
-            INFO("nx " << nx << " ny " << ny << (par ? " par" : " seq"));
+            INFO("nx " << nx << " ny " << ny << (par ? " par " : " seq ") << flag);
             CHECK(max_error < 1e-9);
         }
+    }
+
+    // an odd row length cannot be addressed in whole complex values
+    {
+        loop fft;
+        CHECK_THROWS_AS(fft.initialize(hpxfft::fft2D::shared::vector_2d(4, 7, 0.0), "estimate", 4),
+                        std::invalid_argument);
     }
 
     return hpx::finalize();

@@ -4,6 +4,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <hpx/hpx_init.hpp>
+#include <stdexcept>
+#include <string>
 
 using hpxfft::fft3D::shared::loop;
 using real = double;
@@ -58,7 +60,7 @@ int entrypoint_test1(int argc, char *argv[])
     REQUIRE(out2 == expected_output);
 
     // against the naive DFT, with extents that are not equal and not powers of two
-    const std::size_t shapes[][3] = { { 3, 5, 4 }, { 6, 4, 10 }, { 5, 7, 6 }, { 4, 9, 12 } };
+    const std::size_t shapes[][3] = { { 3, 5, 4 }, { 1, 4, 6 }, { 6, 4, 10 }, { 5, 7, 6 }, { 4, 9, 12 } };
     for (const auto &shape : shapes)
     {
         const std::size_t nx = shape[0];
@@ -66,8 +68,11 @@ int entrypoint_test1(int argc, char *argv[])
         const std::size_t nz = shape[2];
         const std::size_t dcz = nz / 2 + 1;
         reference::rfft3 ref(nx, ny, nz);
-        for (bool par : { false, true })
+        for (int variant = 0; variant < 4; ++variant)
         {
+            // estimate and measure plans, sequential and parallel transform
+            const bool par = variant % 2 == 1;
+            const std::string flag = variant < 2 ? "estimate" : "measure";
             hpxfft::fft3D::shared::vector_3d input(nx, ny, 2 * dcz, 0.0);
             for (std::size_t x = 0; x < nx; ++x)
             {
@@ -80,7 +85,7 @@ int entrypoint_test1(int argc, char *argv[])
                 }
             }
             loop fft;
-            fft.initialize(std::move(input), "estimate", nz);
+            fft.initialize(std::move(input), flag, nz);
             hpxfft::fft3D::shared::vector_3d out = par ? fft.fft_3d_r2c_par() : fft.fft_3d_r2c_seq();
             double max_error = 0.0;
             for (std::size_t x = 0; x < nx; ++x)
@@ -95,9 +100,16 @@ int entrypoint_test1(int argc, char *argv[])
                     }
                 }
             }
-            INFO("nx " << nx << " ny " << ny << " nz " << nz << (par ? " par" : " seq"));
+            INFO("nx " << nx << " ny " << ny << " nz " << nz << (par ? " par " : " seq ") << flag);
             CHECK(max_error < 1e-9);
         }
+    }
+
+    // an odd row length cannot be addressed in whole complex values
+    {
+        loop fft;
+        CHECK_THROWS_AS(fft.initialize(hpxfft::fft3D::shared::vector_3d(3, 4, 7, 0.0), "estimate", 4),
+                        std::invalid_argument);
     }
 
     return hpx::finalize();
