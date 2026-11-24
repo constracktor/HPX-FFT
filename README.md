@@ -248,11 +248,16 @@ Notes on the run scripts:
   allocate thread stack") and hangs.
 - Memory placement matters at large sizes: pages that one thread zero-fills end up in one NUMA domain, and a
   65536 x 65536 2D transform is then up to 10x slower (HPX-FFT loop: 32 s instead of 2.8 s on a node with 8 NUMA
-  domains). The HPX-FFT working buffers are therefore allocated uninitialized and placed by the parallel transposes,
-  the HPX-FFT examples fill their input in parallel, and the FFTW and P3DFFT++ examples do the same
+  domains). The HPX-FFT working buffers are therefore allocated uninitialized and placed by the parallel transposes
+  (the shared `loop` variants work in place and need none), the HPX-FFT examples fill their input in parallel, and the FFTW and P3DFFT++ examples do the same
   (`examples/fftw/first_touch.hpp`). Your own code should create the input with `vector_2d::uninitialized` /
   `vector_3d::uninitialized` and fill it in parallel. As a safety net the run scripts start every program with
   `numactl --interleave=all` (if `numactl` exists; disable with `NUMA_INTERLEAVE=0`).
+- The shared `loop` variants (2D and 3D) do not transpose: after the r2c transforms of the rows they transform the other
+  dimensions in place with FFTW's strided batched plans, which gather a few adjacent columns into a small buffer
+  (`fftw_adapter::c2c_many`). The 2D loop is slower than a version with explicit transposes only at very long columns
+  (65536 x 65536 on 32 threads, 5.2 s instead of 3.4 s). The other variants still transpose, and the reported
+  transpose/permute times of the loop variants are 0.
 - The FFTW and P3DFFT++ examples create `runtimes/` and `plans/` in the working directory.
 - Check that the nodes are healthy before timing: a node with stray processes that keep cores busy (`ps`, load average
   of an idle node) slows 48-thread runs by up to two orders of magnitude.
