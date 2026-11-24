@@ -33,11 +33,7 @@ struct loop
   private:
     // FFT backend
     void fft_1d_r2c_inplace(const std::size_t i);
-    void fft_1d_c2c_inplace(const std::size_t i);
-
-    // transpose of one tile of transpose_tile columns of the source (see util/transpose.hpp)
-    void transpose_shared_y_to_x(const std::size_t tile);
-    void transpose_shared_x_to_y(const std::size_t tile);
+    void fft_c2c_columns_inplace(const std::size_t block);
 
   private:
     // parameters
@@ -46,10 +42,11 @@ struct loop
     // must precede the plans: destroyed after them
     hpxfft::util::fftw_adapter::cleanup_guard fftw_cleanup_guard_;
     hpxfft::util::fftw_adapter::r2c_1d fft_r2c_adapter_;
-    hpxfft::util::fftw_adapter::c2c_1d fft_c2c_adapter_;
-    // value vectors
+    // strided c2c plans of a block of columns and of the remaining columns (unplanned if there are none)
+    hpxfft::util::fftw_adapter::c2c_many fft_c2c_columns_;
+    hpxfft::util::fftw_adapter::c2c_many fft_c2c_tail_;
+    // value vector
     vector_2d values_vec_;
-    vector_2d trans_values_vec_;
     // time measurement
     hpx::chrono::high_resolution_timer t_ = hpx::chrono::high_resolution_timer();
     std::map<std::string, real> measurements_;
