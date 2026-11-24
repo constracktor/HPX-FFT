@@ -130,3 +130,59 @@ void hpxfft::util::fftw_adapter::c2c_1d::flops(double *add, double *mul, double 
 }
 
 void hpxfft::util::fftw_adapter::c2c_1d::print_plan(FILE *stream) { fftw_fprint_plan(plan_c2c_1d_, stream); }
+
+void hpxfft::util::fftw_adapter::c2c_many::plan(
+    int dim_c,
+    int howmany,
+    int stride,
+    int dist,
+    std::string plan_flag,
+    fftw_complex *in,
+    fftw_complex *out,
+    fftw_adapter::direction direction)
+{
+    // parse the flag first: an invalid flag throws and leaves an owned plan untouched
+    const auto flags = static_cast<unsigned>(string_to_fftw_plan_flag(plan_flag));
+    std::lock_guard<std::mutex> lock(planner_mutex());
+    // re-planning replaces (and frees) a plan this adapter already owns
+    if (plan_c2c_many_ != nullptr)
+    {
+        fftw_destroy_plan(plan_c2c_many_);
+        plan_c2c_many_ = nullptr;
+    }
+    // create FFTW plan
+    plan_c2c_many_ = fftw_plan_many_dft(
+        1, &dim_c, howmany, in, nullptr, stride, dist, out, nullptr, stride, dist, static_cast<int>(direction), flags);
+    if (plan_c2c_many_ == nullptr)
+    {
+        throw std::runtime_error("FFTW could not create a strided c2c plan");
+    }
+}
+
+hpxfft::util::fftw_adapter::c2c_many::c2c_many(c2c_many &&other) noexcept :
+    plan_c2c_many_(std::exchange(other.plan_c2c_many_, nullptr))
+{ }
+
+hpxfft::util::fftw_adapter::c2c_many &hpxfft::util::fftw_adapter::c2c_many::operator=(c2c_many &&other) noexcept
+{
+    if (this != &other)
+    {
+        destroy_plan(plan_c2c_many_);
+        plan_c2c_many_ = std::exchange(other.plan_c2c_many_, nullptr);
+    }
+    return *this;
+}
+
+hpxfft::util::fftw_adapter::c2c_many::~c2c_many() { destroy_plan(plan_c2c_many_); }
+
+void hpxfft::util::fftw_adapter::c2c_many::execute(fftw_complex *in, fftw_complex *out)
+{
+    fftw_execute_dft(plan_c2c_many_, in, out);
+}
+
+void hpxfft::util::fftw_adapter::c2c_many::flops(double *add, double *mul, double *fma)
+{
+    fftw_flops(plan_c2c_many_, add, mul, fma);
+}
+
+void hpxfft::util::fftw_adapter::c2c_many::print_plan(FILE *stream) { fftw_fprint_plan(plan_c2c_many_, stream); }

@@ -110,5 +110,41 @@ struct c2c_1d
   private:
     fftw_plan plan_c2c_1d_ = nullptr;
 };
+
+// Batch of `howmany` strided 1D c2c transforms of length `dim_c` (FFTW "many" plan): transform k reads and writes the
+// values in[k * dist + j * stride], j < dim_c. With dist = 1 and stride = row length the plan transforms the columns of
+// a row-major matrix in place and without a transpose: FFTW gathers a few adjacent columns into a small buffer,
+// transforms them and scatters them back. The plan can be executed on any array with the same layout and alignment.
+struct c2c_many
+{
+  public:
+    void plan(int dim_c,
+              int howmany,
+              int stride,
+              int dist,
+              std::string plan_flag,
+              fftw_complex *in,
+              fftw_complex *out,
+              fftw_adapter::direction direction);
+
+    void execute(fftw_complex *in, fftw_complex *out);
+
+    void flops(double *add, double *mul, double *fma);
+
+    void print_plan(FILE *stream);
+
+    c2c_many() = default;
+
+    // owns an FFTW plan: not copyable (a copy would destroy the plan twice), movable (the source is left unplanned)
+    c2c_many(const c2c_many &) = delete;
+    c2c_many &operator=(const c2c_many &) = delete;
+    c2c_many(c2c_many &&other) noexcept;
+    c2c_many &operator=(c2c_many &&other) noexcept;
+
+    ~c2c_many();
+
+  private:
+    fftw_plan plan_c2c_many_ = nullptr;
+};
 }  // namespace hpxfft::util::fftw_adapter
 #endif  // fftw_adapter_H_INCLUDED
