@@ -2,6 +2,8 @@
 
 #include "../../../include/hpxfft/util/real_length.hpp"
 #include "../../../include/hpxfft/util/transform_guard.hpp"
+#include <limits>
+#include <stdexcept>
 
 void hpxfft::fft3D::shared::loop::initialize(vector_3d values_vec, const std::string PLAN_FLAG, const std::size_t nz)
 {
@@ -12,26 +14,40 @@ void hpxfft::fft3D::shared::loop::initialize(vector_3d values_vec, const std::st
     dim_c_y_ = values_vec_.n_y();
     dim_c_z_ = values_vec_.n_z() / 2;
     dim_r_z_ = hpxfft::util::real_length(dim_c_z_, nz, "nz");
-    // resize transposed data structure
-    permuted_vec_ = vector_3d(dim_c_x_, dim_c_z_, 2 * dim_c_y_, vector_3d::uninitialized);
+    if (dim_c_x_ > std::numeric_limits<int>::max() || dim_c_y_ > std::numeric_limits<int>::max()
+        || dim_c_y_ * dim_c_z_ > std::numeric_limits<int>::max())
+    {
+        throw std::invalid_argument("the 3D shared loop supports strides up to INT_MAX");
+    }
+    // FFTW planning with measure or higher overwrites the arrays it plans with, so the plans are made on a scratch
+    // array of the same shape (the plans can be executed on any array with this layout and alignment)
+    vector_3d scratch(dim_c_x_, dim_c_y_, 2 * dim_c_z_, vector_3d::uninitialized);
+    auto *scratch_c = reinterpret_cast<fftw_complex *>(scratch.vector_z(0, 0));
     auto start_plan = t_.now();
-    // initialize FFTW adapters
+    // r2c in z-direction of the contiguous rows
     fftw_r2c_adapter_dir_z_ = hpxfft::util::fftw_adapter::r2c_1d();
-    fftw_r2c_adapter_dir_z_.plan(
-        dim_r_z_, PLAN_FLAG, permuted_vec_.slice_yz(0), reinterpret_cast<fftw_complex *>(permuted_vec_.slice_yz(0)));
-    fftw_c2c_adapter_dir_y_ = hpxfft::util::fftw_adapter::c2c_1d();
-    fftw_c2c_adapter_dir_y_.plan(
-        dim_c_y_,
+    fftw_r2c_adapter_dir_z_.plan(dim_r_z_, PLAN_FLAG, scratch.vector_z(0, 0), scratch_c);
+    // c2c in y-direction of one x-slice, in place: all z columns at once, stride one row of the slice
+    fft_c2c_y_slice_ = hpxfft::util::fftw_adapter::c2c_many();
+    fft_c2c_y_slice_.plan(
+        static_cast<int>(dim_c_y_),
+        static_cast<int>(dim_c_z_),
+        static_cast<int>(dim_c_z_),
+        1,
         PLAN_FLAG,
-        reinterpret_cast<fftw_complex *>(permuted_vec_.slice_yz(0)),
-        reinterpret_cast<fftw_complex *>(permuted_vec_.slice_yz(0)),
+        scratch_c,
+        scratch_c,
         hpxfft::util::fftw_adapter::direction::forward);
-    fftw_c2c_adapter_dir_x_ = hpxfft::util::fftw_adapter::c2c_1d();
-    fftw_c2c_adapter_dir_x_.plan(
-        dim_c_x_,
+    // c2c in x-direction of one y-slice, in place: all z columns at once, stride one x-slice
+    fft_c2c_x_slice_ = hpxfft::util::fftw_adapter::c2c_many();
+    fft_c2c_x_slice_.plan(
+        static_cast<int>(dim_c_x_),
+        static_cast<int>(dim_c_z_),
+        static_cast<int>(dim_c_y_ * dim_c_z_),
+        1,
         PLAN_FLAG,
-        reinterpret_cast<fftw_complex *>(permuted_vec_.slice_yz(0)),
-        reinterpret_cast<fftw_complex *>(permuted_vec_.slice_yz(0)),
+        scratch_c,
+        scratch_c,
         hpxfft::util::fftw_adapter::direction::forward);
     auto stop_plan = t_.now();
     measurements_["plan"] = stop_plan - start_plan;
@@ -39,15 +55,31 @@ void hpxfft::fft3D::shared::loop::initialize(vector_3d values_vec, const std::st
     double add_z, mul_z, fma_z;
     fftw_r2c_adapter_dir_z_.flops(&add_z, &mul_z, &fma_z);
     double add_y, mul_y, fma_y;
-    fftw_c2c_adapter_dir_y_.flops(&add_y, &mul_y, &fma_y);
+    fft_c2c_y_slice_.flops(&add_y, &mul_y, &fma_y);
     double add_x, mul_x, fma_x;
-    fftw_c2c_adapter_dir_x_.flops(&add_x, &mul_x, &fma_x);
-    measurements_["plan_flops"] =
-        dim_r_z_ * (add_z + mul_z + fma_z) + dim_c_y_ * (add_y + mul_y + fma_y) + dim_c_x_ * (add_x + mul_x + fma_x);
+    fft_c2c_x_slice_.flops(&add_x, &mul_x, &fma_x);
+    measurements_["plan_flops"] = dim_c_x_ * dim_c_y_ * (add_z + mul_z + fma_z) + dim_c_x_ * (add_y + mul_y + fma_y)
+                                  + dim_c_y_ * (add_x + mul_x + fma_x);
     // allow one transform
     ready_ = true;
 }
 
+// c2c in y-direction of the x-slice i, in place
+void hpxfft::fft3D::shared::loop::fft_c2c_y_slice_inplace(const std::size_t i)
+{
+    auto *data = reinterpret_cast<fftw_complex *>(values_vec_.vector_z(i, 0));
+    fft_c2c_y_slice_.execute(data, data);
+}
+
+// c2c in x-direction of the y-slice j, in place
+void hpxfft::fft3D::shared::loop::fft_c2c_x_slice_inplace(const std::size_t j)
+{
+    auto *data = reinterpret_cast<fftw_complex *>(values_vec_.vector_z(0, j));
+    fft_c2c_x_slice_.execute(data, data);
+}
+
+// 3D FFT algorithm: r2c transforms of the z-rows, then c2c transforms along y and along x, all in place. There are no
+// permutations: the y and x transforms read and write strided data through FFTW's buffered plans (see c2c_many).
 hpxfft::fft3D::shared::vector_3d hpxfft::fft3D::shared::loop::fft_3d_r2c_par()
 {
     hpxfft::util::begin_transform(ready_, "fft_3d_r2c_par of the 3D shared loop");
@@ -66,18 +98,7 @@ hpxfft::fft3D::shared::vector_3d hpxfft::fft3D::shared::loop::fft_3d_r2c_par()
                 fft_1d_r2c_inplace(i, j);
             }
         });
-    auto start_first_permute = t_.now();
-    hpx::experimental::for_loop(
-        hpx::execution::par,
-        0,
-        dim_c_x_,
-        [&](auto i)
-        {
-            // permute from x-y-z to x-z-y
-            permute_shared_x_z_y(i);
-        });
     // second dimension
-
     auto start_second_fft = t_.now();
     hpx::experimental::for_loop(
         hpx::execution::par,
@@ -85,61 +106,32 @@ hpxfft::fft3D::shared::vector_3d hpxfft::fft3D::shared::loop::fft_3d_r2c_par()
         dim_c_x_,
         [&](auto i)
         {
-            for (std::size_t j = 0; j < dim_c_z_; ++j)
-            {
-                // 1D FFT c2c in y-direction
-                fft_1d_c2c_y_inplace(i, j);
-            }
+            // 1D FFT c2c in y-direction
+            fft_c2c_y_slice_inplace(i);
         });
-    auto start_second_permute = t_.now();
-    values_vec_.rearrange(dim_c_y_, dim_c_z_, 2 * dim_c_x_);
-    hpx::experimental::for_loop(
-        hpx::execution::par,
-        0,
-        dim_c_z_,
-        [&](auto i)
-        {
-            // permute from x-z-y to y-z-x
-            permute_shared_z_y_x(i);
-        });
-
     // third dimension
     auto start_third_fft = t_.now();
     hpx::experimental::for_loop(
         hpx::execution::par,
         0,
         dim_c_y_,
-        [&](auto i)
+        [&](auto j)
         {
-            for (std::size_t j = 0; j < dim_c_z_; ++j)
-            {
-                // 1D FFT c2c in x-direction
-                fft_1d_c2c_x_inplace(i, j);
-            }
-        });
-    auto start_third_permute = t_.now();
-    permuted_vec_.rearrange(dim_c_x_, dim_c_y_, 2 * dim_c_z_);
-    hpx::experimental::for_loop(
-        hpx::execution::par,
-        0,
-        dim_c_y_,
-        [&](auto i)
-        {
-            // permute from y-z-x to x-y-z
-            permute_shared_z_x_y(i);
+            // 1D FFT c2c in x-direction
+            fft_c2c_x_slice_inplace(j);
         });
     auto stop_total = t_.now();
     ////////////////////////////////////////////////////////////////
-    // additional runtimes
+    // additional runtimes (the permutations of the other variants do not exist here)
     measurements_["total"] = stop_total - start_total;
-    measurements_["first_fftw"] = start_first_permute - start_total;
-    measurements_["first_permute"] = start_second_fft - start_first_permute;
-    measurements_["second_fftw"] = start_second_permute - start_second_fft;
-    measurements_["second_permute"] = start_third_fft - start_second_permute;
-    measurements_["third_fftw"] = start_third_permute - start_third_fft;
-    measurements_["third_permute"] = stop_total - start_third_permute;
+    measurements_["first_fftw"] = start_second_fft - start_total;
+    measurements_["first_permute"] = 0.0;
+    measurements_["second_fftw"] = start_third_fft - start_second_fft;
+    measurements_["second_permute"] = 0.0;
+    measurements_["third_fftw"] = stop_total - start_third_fft;
+    measurements_["third_permute"] = 0.0;
     ///////////////////////////////////////////////////////////////
-    return std::move(permuted_vec_);
+    return std::move(values_vec_);
 }
 
 hpxfft::fft3D::shared::vector_3d hpxfft::fft3D::shared::loop::fft_3d_r2c_seq()
@@ -156,58 +148,32 @@ hpxfft::fft3D::shared::vector_3d hpxfft::fft3D::shared::loop::fft_3d_r2c_seq()
             fft_1d_r2c_inplace(i, j);
         }
     }
-    auto start_first_permute = t_.now();
-    for (std::size_t i = 0; i < dim_c_x_; ++i)
-    {
-        // permute from x-y-z to x-z-y
-        permute_shared_x_z_y(i);
-    }
     // second dimension
     auto start_second_fft = t_.now();
     for (std::size_t i = 0; i < dim_c_x_; ++i)
     {
-        for (std::size_t j = 0; j < dim_c_z_; ++j)
-        {
-            // 1D FFT c2c in y-direction
-            fft_1d_c2c_y_inplace(i, j);
-        }
-    }
-    auto start_second_permute = t_.now();
-    values_vec_.rearrange(dim_c_y_, dim_c_z_, 2 * dim_c_x_);
-    for (std::size_t i = 0; i < dim_c_z_; ++i)
-    {
-        // permute from x-z-y to y-z-x
-        permute_shared_z_y_x(i);
+        // 1D FFT c2c in y-direction
+        fft_c2c_y_slice_inplace(i);
     }
     // third dimension
     auto start_third_fft = t_.now();
-    for (std::size_t i = 0; i < dim_c_y_; ++i)
+    for (std::size_t j = 0; j < dim_c_y_; ++j)
     {
-        for (std::size_t j = 0; j < dim_c_z_; ++j)
-        {
-            // 1D FFT c2c in x-direction
-            fft_1d_c2c_x_inplace(i, j);
-        }
-    }
-    auto start_third_permute = t_.now();
-    permuted_vec_.rearrange(dim_c_x_, dim_c_y_, 2 * dim_c_z_);
-    for (std::size_t i = 0; i < dim_c_y_; ++i)
-    {
-        // permute from y-z-x to x-y-z
-        permute_shared_z_x_y(i);
+        // 1D FFT c2c in x-direction
+        fft_c2c_x_slice_inplace(j);
     }
     auto stop_total = t_.now();
     ////////////////////////////////////////////////////////////////
     // additional runtimes
     measurements_["total"] = stop_total - start_total;
-    measurements_["first_fftw"] = start_first_permute - start_total;
-    measurements_["first_permute"] = start_second_fft - start_first_permute;
-    measurements_["second_fftw"] = start_second_permute - start_second_fft;
-    measurements_["second_permute"] = start_third_fft - start_second_permute;
-    measurements_["third_fftw"] = start_third_permute - start_third_fft;
-    measurements_["third_permute"] = stop_total - start_third_permute;
+    measurements_["first_fftw"] = start_second_fft - start_total;
+    measurements_["first_permute"] = 0.0;
+    measurements_["second_fftw"] = start_third_fft - start_second_fft;
+    measurements_["second_permute"] = 0.0;
+    measurements_["third_fftw"] = stop_total - start_third_fft;
+    measurements_["third_permute"] = 0.0;
     ///////////////////////////////////////////////////////////////
-    return std::move(permuted_vec_);
+    return std::move(values_vec_);
 }
 
 void hpxfft::fft3D::shared::loop::write_plans_to_file(std::string file_path)
@@ -223,12 +189,12 @@ void hpxfft::fft3D::shared::loop::write_plans_to_file(std::string file_path)
     fftw_r2c_adapter_dir_z_.print_plan(file_name);
     fprintf(file_name, "\n");
     // Write second plan
-    fprintf(file_name, "FFTW c2c 1D plan direction y:\n");
-    fftw_c2c_adapter_dir_y_.print_plan(file_name);
+    fprintf(file_name, "FFTW c2c strided plan direction y (one x-slice):\n");
+    fft_c2c_y_slice_.print_plan(file_name);
     fprintf(file_name, "\n");
     // Write third plan
-    fprintf(file_name, "FFTW c2c 1D plan direction x:\n");
-    fftw_c2c_adapter_dir_x_.print_plan(file_name);
+    fprintf(file_name, "FFTW c2c strided plan direction x (one y-slice):\n");
+    fft_c2c_x_slice_.print_plan(file_name);
     fprintf(file_name, "\n\n");
     // Close file
     fclose(file_name);

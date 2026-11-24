@@ -27,6 +27,14 @@ struct loop : public base
     vector_3d fft_3d_r2c_seq();
 
     void write_plans_to_file(std::string file_path);
+
+  private:
+    void fft_c2c_y_slice_inplace(const std::size_t i);
+    void fft_c2c_x_slice_inplace(const std::size_t j);
+
+    // strided c2c plans of one x-slice (direction y) and of one y-slice (direction x)
+    hpxfft::util::fftw_adapter::c2c_many fft_c2c_y_slice_;
+    hpxfft::util::fftw_adapter::c2c_many fft_c2c_x_slice_;
 };
 }  // namespace hpxfft::fft3D::shared
 #endif  // hpxfft_shared_loop_3D_H_INCLUDED
