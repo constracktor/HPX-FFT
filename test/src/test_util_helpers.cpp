@@ -5,9 +5,13 @@
 #include "../../core/include/hpxfft/util/transpose.hpp"
 #include "../../core/include/hpxfft/util/vector_2d.hpp"
 #include "../../core/include/hpxfft/util/vector_3d.hpp"
+#include "reference_dft.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <cmath>
+#include <complex>
 #include <cstddef>
+#include <cstdio>
 #include <hpx/serialization/input_archive.hpp>
 #include <hpx/serialization/output_archive.hpp>
 #include <hpx/serialization/serialize.hpp>
@@ -276,4 +280,175 @@ TEST_CASE("transpose_complex transposes complex matrices with padded leading dim
         INFO("rows " << rows << " cols " << cols);
         CHECK(equal);
     }
+}
+
+static_assert(!std::is_copy_constructible_v<fa::c2c_many>);
+static_assert(!std::is_copy_assignable_v<fa::c2c_many>);
+static_assert(std::is_nothrow_move_constructible_v<fa::c2c_many>);
+static_assert(std::is_nothrow_move_assignable_v<fa::c2c_many>);
+
+namespace
+{
+using cplx = std::complex<double>;
+
+fftw_complex *as_fftw(std::vector<cplx> &v) { return reinterpret_cast<fftw_complex *>(v.data()); }
+
+std::vector<cplx> test_values(std::size_t count)
+{
+    std::vector<cplx> v(count);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        v[i] = cplx(reference::input_value(i, 1, 2), reference::input_value(3, i, 4));
+    }
+    return v;
+}
+
+double max_difference(const std::vector<cplx> &a, const std::vector<cplx> &b)
+{
+    double d = 0.0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
+        d = std::max(d, std::abs(a[i] - b[i]));
+    }
+    return d;
+}
+}  // namespace
+
+TEST_CASE("c2c_many transforms strided batches in place like the DFT reference", "[util][adapter][c2c_many]")
+{
+    // { transform length, howmany, stride, dist }: columns of a row-major matrix (stride = row length, dist 1),
+    // contiguous rows (stride 1, dist = length) and padded layouts with gaps between the transforms
+    struct layout
+    {
+        int n, howmany, stride, dist;
+    };
+
+    const layout layouts[] = { { 8, 5, 5, 1 },   { 12, 7, 7, 1 }, { 1, 4, 4, 1 },  { 9, 1, 1, 9 },
+                               { 10, 6, 1, 10 }, { 6, 3, 1, 8 },  { 7, 4, 10, 1 }, { 64, 33, 33, 1 } };
+    for (const char *flag : { "estimate", "measure" })
+    {
+        for (const auto &l : layouts)
+        {
+            const std::size_t count = std::size_t(l.n - 1) * l.stride + std::size_t(l.howmany - 1) * l.dist + 1;
+            const std::vector<cplx> input = test_values(count);
+            // measure overwrites the planning arrays: plan on scratch, execute on the data
+            std::vector<cplx> scratch(count);
+            fa::c2c_many plan;
+            plan.plan(
+                l.n, l.howmany, l.stride, l.dist, flag, as_fftw(scratch), as_fftw(scratch), fa::direction::forward);
+
+            std::vector<cplx> expected = input;
+            for (int k = 0; k < l.howmany; ++k)
+            {
+                reference::dft_inplace(expected, std::size_t(k) * l.dist, std::size_t(l.stride), std::size_t(l.n));
+            }
+            std::vector<cplx> data = input;
+            plan.execute(as_fftw(data), as_fftw(data));
+            INFO("flag " << flag << " n " << l.n << " howmany " << l.howmany << " stride " << l.stride << " dist "
+                         << l.dist);
+            CHECK(max_difference(data, expected) < 1e-10);
+
+            // the plan runs on any array of the same layout, and elements between the transforms stay untouched
+            std::vector<cplx> other = input;
+            plan.execute(as_fftw(other), as_fftw(other));
+            CHECK(max_difference(other, expected) < 1e-10);
+        }
+    }
+}
+
+TEST_CASE("c2c_many forward then backward gives the input times n", "[util][adapter][c2c_many]")
+{
+    const int n = 16, howmany = 6, stride = 6, dist = 1;
+    const std::vector<cplx> input = test_values(n * howmany);
+    std::vector<cplx> scratch(n * howmany), data = input;
+    fa::c2c_many forward, backward;
+    forward.plan(n, howmany, stride, dist, "estimate", as_fftw(scratch), as_fftw(scratch), fa::direction::forward);
+    backward.plan(n, howmany, stride, dist, "estimate", as_fftw(scratch), as_fftw(scratch), fa::direction::backward);
+    forward.execute(as_fftw(data), as_fftw(data));
+    backward.execute(as_fftw(data), as_fftw(data));
+    std::vector<cplx> expected = input;
+    for (auto &v : expected)
+    {
+        v *= double(n);
+    }
+    CHECK(max_difference(data, expected) < 1e-10);
+}
+
+TEST_CASE("c2c_many out-of-place plans leave the input untouched", "[util][adapter][c2c_many]")
+{
+    const int n = 8, howmany = 4, stride = 4, dist = 1;
+    const std::vector<cplx> input = test_values(n * howmany);
+    std::vector<cplx> in = input, out(n * howmany), scratch_in(n * howmany), scratch_out(n * howmany);
+    fa::c2c_many plan;
+    plan.plan(n, howmany, stride, dist, "estimate", as_fftw(scratch_in), as_fftw(scratch_out), fa::direction::forward);
+    plan.execute(as_fftw(in), as_fftw(out));
+    std::vector<cplx> expected = input;
+    for (int k = 0; k < howmany; ++k)
+    {
+        reference::dft_inplace(expected, std::size_t(k), std::size_t(stride), std::size_t(n));
+    }
+    CHECK(in == input);
+    CHECK(max_difference(out, expected) < 1e-10);
+}
+
+TEST_CASE("c2c_many reports flops and prints its plan", "[util][adapter][c2c_many]")
+{
+    std::vector<cplx> scratch(8 * 4);
+    fa::c2c_many plan;
+    plan.plan(8, 4, 4, 1, "estimate", as_fftw(scratch), as_fftw(scratch), fa::direction::forward);
+    double add = 0.0, mul = 0.0, fma = 0.0;
+    plan.flops(&add, &mul, &fma);
+    CHECK(add + mul + fma > 0.0);
+
+    std::FILE *file = std::tmpfile();
+    REQUIRE(file != nullptr);
+    plan.print_plan(file);
+    CHECK(std::ftell(file) > 0);
+    std::fclose(file);
+}
+
+TEST_CASE("c2c_many owns its plan: move, re-plan and failed planning", "[util][adapter][c2c_many]")
+{
+    const int n = 8, howmany = 3, stride = 3, dist = 1;
+    const std::vector<cplx> input = test_values(n * howmany);
+    std::vector<cplx> expected = input;
+    for (int k = 0; k < howmany; ++k)
+    {
+        reference::dft_inplace(expected, std::size_t(k), std::size_t(stride), std::size_t(n));
+    }
+    std::vector<cplx> scratch(n * howmany);
+    auto run = [&](fa::c2c_many &plan)
+    {
+        std::vector<cplx> data = input;
+        plan.execute(as_fftw(data), as_fftw(data));
+        return max_difference(data, expected) < 1e-10;
+    };
+
+    fa::c2c_many a;
+    a.plan(n, howmany, stride, dist, "estimate", as_fftw(scratch), as_fftw(scratch), fa::direction::forward);
+    REQUIRE(run(a));
+
+    // the moved-to adapter owns the plan; the moved-from one can be destroyed or planned again
+    fa::c2c_many b(std::move(a));
+    CHECK(run(b));
+    a.plan(n, howmany, stride, dist, "estimate", as_fftw(scratch), as_fftw(scratch), fa::direction::forward);
+    CHECK(run(a));
+
+    fa::c2c_many c;
+    c = std::move(b);
+    CHECK(run(c));
+    fa::c2c_many &alias = c;
+    c = std::move(alias);  // self move keeps the plan
+    CHECK(run(c));
+
+    // planning again replaces the owned plan; an invalid flag or an impossible problem throws and keeps it
+    c.plan(n, howmany, stride, dist, "measure", as_fftw(scratch), as_fftw(scratch), fa::direction::forward);
+    CHECK(run(c));
+    CHECK_THROWS_AS(
+        c.plan(n, howmany, stride, dist, "bogus", as_fftw(scratch), as_fftw(scratch), fa::direction::forward),
+        std::invalid_argument);
+    CHECK(run(c));
+    CHECK_THROWS_WITH(
+        c.plan(-1, howmany, stride, dist, "estimate", as_fftw(scratch), as_fftw(scratch), fa::direction::forward),
+        Catch::Matchers::ContainsSubstring("could not create"));
 }
