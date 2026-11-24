@@ -1,5 +1,6 @@
 #include "../../core/include/hpxfft/3D/shared/loop.hpp"
 #include "../../core/include/hpxfft/util/print_vector_3d.hpp"
+#include "reference_dft.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <hpx/hpx_init.hpp>
@@ -55,6 +56,49 @@ int entrypoint_test1(int argc, char *argv[])
     auto flops = fft2.get_measurement(std::string("plan_flops"));
     REQUIRE(total >= 0.0);
     REQUIRE(out2 == expected_output);
+
+    // against the naive DFT, with extents that are not equal and not powers of two
+    const std::size_t shapes[][3] = { { 3, 5, 4 }, { 6, 4, 10 }, { 5, 7, 6 }, { 4, 9, 12 } };
+    for (const auto &shape : shapes)
+    {
+        const std::size_t nx = shape[0];
+        const std::size_t ny = shape[1];
+        const std::size_t nz = shape[2];
+        const std::size_t dcz = nz / 2 + 1;
+        reference::rfft3 ref(nx, ny, nz);
+        for (bool par : { false, true })
+        {
+            hpxfft::fft3D::shared::vector_3d input(nx, ny, 2 * dcz, 0.0);
+            for (std::size_t x = 0; x < nx; ++x)
+            {
+                for (std::size_t y = 0; y < ny; ++y)
+                {
+                    for (std::size_t z = 0; z < nz; ++z)
+                    {
+                        input(x, y, z) = reference::input_value(x, y, z);
+                    }
+                }
+            }
+            loop fft;
+            fft.initialize(std::move(input), "estimate", nz);
+            hpxfft::fft3D::shared::vector_3d out = par ? fft.fft_3d_r2c_par() : fft.fft_3d_r2c_seq();
+            double max_error = 0.0;
+            for (std::size_t x = 0; x < nx; ++x)
+            {
+                for (std::size_t y = 0; y < ny; ++y)
+                {
+                    for (std::size_t z = 0; z < dcz; ++z)
+                    {
+                        const reference::cplx expected = ref.at(x, y, z);
+                        max_error = std::max(
+                            max_error, std::abs(reference::cplx(out(x, y, 2 * z), out(x, y, 2 * z + 1)) - expected));
+                    }
+                }
+            }
+            INFO("nx " << nx << " ny " << ny << " nz " << nz << (par ? " par" : " seq"));
+            CHECK(max_error < 1e-9);
+        }
+    }
 
     return hpx::finalize();
 }
