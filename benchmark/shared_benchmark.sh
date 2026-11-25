@@ -27,7 +27,12 @@ FFTW_EXECUTABLES=(
 
 # Get current hostname
 HOSTNAME=$(hostname -s)
-if [[ "$HOSTNAME" == "rostam1" ]]; then
+# BENCH_TARGET=nasrin: run on the 128 core node nasrin0 (AMD EPYC 7763) from the same login host
+if [[ "$BENCH_TARGET" == "nasrin" ]]; then
+    PARTITION=cuda-A100-amd
+    THREAD_POW=7
+    NODE=nasrin0
+elif [[ "$HOSTNAME" == "rostam1" ]]; then
     PARTITION=buran
     THREAD_POW=5
     NODE=buran01
