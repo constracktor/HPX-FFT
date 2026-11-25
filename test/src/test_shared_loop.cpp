@@ -63,11 +63,13 @@ int entrypoint_test1(int argc, char *argv[])
         const std::size_t ny = shape[1];
         const std::size_t dcy = ny / 2 + 1;
         reference::rfft2 ref(nx, ny);
-        for (int variant = 0; variant < 4; ++variant)
+        for (int variant = 0; variant < 8; ++variant)
         {
-            // estimate and measure plans, sequential and parallel transform
+            // strided and tiled columns, estimate and measure plans, sequential and parallel transform
+            const bool tiled = variant >= 4;
+            const auto strategy = tiled ? loop::column_strategy::tiled : loop::column_strategy::strided;
             const bool par = variant % 2 == 1;
-            const std::string flag = variant < 2 ? "estimate" : "measure";
+            const std::string flag = variant % 4 < 2 ? "estimate" : "measure";
             hpxfft::fft2D::shared::vector_2d input(nx, 2 * dcy, 0.0);
             for (std::size_t x = 0; x < nx; ++x)
             {
@@ -77,7 +79,7 @@ int entrypoint_test1(int argc, char *argv[])
                 }
             }
             loop fft;
-            fft.initialize(std::move(input), flag, ny);
+            fft.initialize(std::move(input), flag, ny, strategy);
             hpxfft::fft2D::shared::vector_2d out = par ? fft.fft_2d_r2c_par() : fft.fft_2d_r2c_seq();
             double max_error = 0.0;
             for (std::size_t x = 0; x < nx; ++x)
@@ -89,8 +91,12 @@ int entrypoint_test1(int argc, char *argv[])
                         std::max(max_error, std::abs(reference::cplx(out(x, 2 * y), out(x, 2 * y + 1)) - expected));
                 }
             }
-            INFO("nx " << nx << " ny " << ny << (par ? " par " : " seq ") << flag);
+            INFO("nx " << nx << " ny " << ny << (par ? " par " : " seq ") << flag << (tiled ? " tiled" : " strided"));
             CHECK(max_error < 1e-9);
+            // only the tiled strategy transposes
+            CHECK((fft.get_measurement("first_trans") > 0.0) == tiled);
+            CHECK((fft.get_measurement("second_trans") > 0.0) == tiled);
+            CHECK(fft.get_measurement("plan_flops") > 0.0);
         }
     }
 
@@ -99,6 +105,48 @@ int entrypoint_test1(int argc, char *argv[])
         loop fft;
         CHECK_THROWS_AS(fft.initialize(hpxfft::fft2D::shared::vector_2d(4, 7, 0.0), "estimate", 4),
                         std::invalid_argument);
+    }
+
+    // the automatic strategy transposes for columns longer than the L2 cache (more than 32768 complex values) and gives
+    // the same result as the strided strategy otherwise
+    {
+        const std::size_t n_row = 40'000;
+        const std::size_t n_col = 8;
+        auto make_input = [&]()
+        {
+            hpxfft::fft2D::shared::vector_2d input(n_row, n_col, 0.0);
+            for (std::size_t x = 0; x < n_row; ++x)
+            {
+                for (std::size_t y = 0; y < 6; ++y)
+                {
+                    input(x, y) = reference::input_value(x, y, 0);
+                }
+            }
+            return input;
+        };
+        loop automatic, strided;
+        automatic.initialize(make_input(), "estimate", 6);
+        strided.initialize(make_input(), "estimate", 6, loop::column_strategy::strided);
+        const auto out_automatic = automatic.fft_2d_r2c_par();
+        const auto out_strided = strided.fft_2d_r2c_par();
+        CHECK(automatic.get_measurement("second_trans") > 0.0);
+        CHECK(strided.get_measurement("second_trans") == 0.0);
+        double max_error = 0.0, max_abs = 0.0;
+        for (std::size_t x = 0; x < n_row; ++x)
+        {
+            for (std::size_t y = 0; y < n_col; ++y)
+            {
+                max_error = std::max(max_error, std::abs(out_automatic(x, y) - out_strided(x, y)));
+                max_abs = std::max(max_abs, std::abs(out_strided(x, y)));
+            }
+        }
+        CHECK(max_error < 1e-9 * max_abs);
+
+        // a short matrix stays strided
+        loop small;
+        small.initialize(hpxfft::fft2D::shared::vector_2d(16, 8, 1.0), "estimate", 6);
+        small.fft_2d_r2c_par();
+        CHECK(small.get_measurement("second_trans") == 0.0);
     }
 
     return hpx::finalize();
