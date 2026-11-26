@@ -253,13 +253,15 @@ Notes on the run scripts:
   (`examples/fftw/first_touch.hpp`). Your own code should create the input with `vector_2d::uninitialized` /
   `vector_3d::uninitialized` and fill it in parallel. As a safety net the run scripts start every program with
   `numactl --interleave=all` (if `numactl` exists; disable with `NUMA_INTERLEAVE=0`).
-- The shared `loop` variants (2D and 3D) do not transpose: after the r2c transforms of the rows they transform the other
-  dimensions in place with FFTW's strided batched plans, which gather a few adjacent columns into a small buffer
-  (`fftw_adapter::c2c_many`). The 2D loop falls back to tiled transposes and contiguous column transforms when one
-  column exceeds the 512 KiB L2 cache (more than 32768 rows): the strided plans take 5.2 s on 32 threads at
-  65536 x 65536 against 3.4 s for the transposes, but 0.40 s against 0.79 s at 32768 x 32768. The strategy can be
-  forced with the optional `column_strategy` argument of `initialize`; the threshold was measured on buran only. The other
-  variants still transpose, and the reported transpose/permute times of the strided loops are 0.
+- The shared variants (2D and 3D loop, sync, opt, naive and agas) do not transpose: after the r2c transforms of the
+  rows they transform the other dimensions in place with FFTW's strided batched plans, which gather a few adjacent
+  columns into a small buffer (`fftw_adapter::c2c_many`). The variants keep their own task structure and
+  synchronization (parallel loop, global barriers, futures, AGAS actions). The 2D variants fall back to transposes
+  (tiled in the loop, the variant's own in the others) when one column exceeds the 512 KiB L2 cache (more than 32768
+  rows): the strided plans take 5.2 s on 32 threads at 65536 x 65536 against 3.4 s for the transposes, but 0.40 s
+  against 0.79 s at 32768 x 32768. The strategy can be forced with the optional `column_strategy` argument of
+  `initialize`; the threshold was measured on buran only. The distributed variants still transpose, and the
+  reported transpose/permute times of the strided paths are 0.
 - The FFTW and P3DFFT++ examples create `runtimes/` and `plans/` in the working directory.
 - Check that the nodes are healthy before timing: a node with stray processes that keep cores busy (`ps`, load average
   of an idle node) slows 48-thread runs by up to two orders of magnitude.
