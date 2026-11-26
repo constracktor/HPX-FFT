@@ -31,19 +31,13 @@ struct naive : public base
   private:
     // static wrappers
     static void fft_1d_r2c_row_wrapper(naive *th, const std::size_t i);
-    static void fft_1d_c2c_y_row_wrapper(naive *th, const std::size_t i);
-    static void fft_1d_c2c_x_row_wrapper(naive *th, const std::size_t i);
-    static void permute_shared_x_z_y_wrapper(naive *th, const std::size_t slice_x);
-    static void permute_shared_z_y_x_wrapper(naive *th, const std::size_t slice_y);
-    static void permute_shared_z_x_y_wrapper(naive *th, const std::size_t slice_x);
+    static void fft_c2c_y_slice_wrapper(naive *th, const std::size_t i);
+    static void fft_c2c_x_slice_wrapper(naive *th, const std::size_t j);
 
     // future vectors
     vector_future fft_z_r2c_futures_;
-    vector_future permute_first_futures_;
     vector_future fft_y_c2c_futures_;
-    vector_future permute_second_futures_;
     vector_future fft_x_c2c_futures_;
-    vector_future permute_third_futures_;
 };
 }  // namespace hpxfft::fft3D::shared
 #endif  // hpxfft_shared_naive_3D_H_INCLUDED
