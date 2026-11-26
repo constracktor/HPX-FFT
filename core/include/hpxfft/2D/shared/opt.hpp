@@ -5,6 +5,7 @@
 #include "../../util/adapter_fftw.hpp"
 #include "../../util/measurement.hpp"  // for hpxfft::util::get_measurement
 #include "../../util/real.hpp"
+#include "../../util/strided_columns.hpp"
 #include "../../util/vector_2d.hpp"  // for hpxfft::util::vector_2d
 #include <hpx/future.hpp>
 #include <hpx/timing/high_resolution_timer.hpp>  // for hpx::chrono::high_resolution_timer
@@ -20,8 +21,14 @@ struct opt
   public:
     opt() = default;
 
+    // see hpxfft::util::column_strategy: strided plans in place, or the transposes of this variant (tiled)
+    using column_strategy = hpxfft::util::column_strategy;
+
     // ny: number of real values per row; 0 derives it from the row length as 2 * (n_col / 2 - 1)
-    void initialize(vector_2d values_vec, const std::string PLAN_FLAG, const std::size_t ny = 0);
+    void initialize(vector_2d values_vec,
+                    const std::string PLAN_FLAG,
+                    const std::size_t ny = 0,
+                    const column_strategy strategy = column_strategy::automatic);
 
     // One transform per initialize: the result is moved out of the object, so calling the transform again without a
     // new initialize throws std::logic_error.
@@ -30,8 +37,13 @@ struct opt
     real get_measurement(const std::string &name) const;
 
   private:
+    // the two ways to transform the columns
+    vector_2d fft_2d_r2c_strided();
+    vector_2d fft_2d_r2c_transposing();
+
     // FFT backend
     void fft_1d_r2c_inplace(const std::size_t i);
+    void fft_c2c_columns_inplace(const std::size_t block);
     void fft_1d_c2c_inplace(const std::size_t i);
 
     // transpose
@@ -52,6 +64,10 @@ struct opt
     hpxfft::util::fftw_adapter::cleanup_guard fftw_cleanup_guard_;
     hpxfft::util::fftw_adapter::r2c_1d fft_r2c_adapter_;
     hpxfft::util::fftw_adapter::c2c_1d fft_c2c_adapter_;
+    // strided c2c plans of the columns (strided strategy)
+    hpxfft::util::strided_columns fft_c2c_columns_;
+    // columns are transformed through transposes (the transposed copy exists only then)
+    bool transposing_ = false;
     // value vectors
     vector_2d values_vec_;
     vector_2d trans_values_vec_;
