@@ -10,6 +10,7 @@ set(SOURCE_FILES
     src/3D/shared/naive.cpp
     src/3D/shared/sync.cpp
     src/util/adapter_fftw.cpp
+    src/util/strided_columns.cpp
     src/util/create_dir.cpp
     src/util/fftw_wisdom.cpp
     src/3D/distributed/loop_slab.cpp

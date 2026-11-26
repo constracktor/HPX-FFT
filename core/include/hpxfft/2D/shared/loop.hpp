@@ -5,6 +5,7 @@
 #include "../../util/adapter_fftw.hpp"
 #include "../../util/measurement.hpp"  // for hpxfft::util::get_measurement
 #include "../../util/real.hpp"
+#include "../../util/strided_columns.hpp"
 #include "../../util/vector_2d.hpp"              // for hpxfft::util::vector_2d
 #include <hpx/timing/high_resolution_timer.hpp>  // for hpx::chrono::high_resolution_timer
 
@@ -17,11 +18,8 @@ struct loop
   public:
     loop() = default;
 
-    // How the columns are transformed: strided in place (no extra memory), or through tiled transposes into a second
-    // array. automatic picks strided plans unless one column (n_row complex values) exceeds the L2 cache, where the
-    // strided gather and scatter lose to the transposes (measured on buran: 2D 65536^2 with 32 threads takes 5.2 s
-    // strided and 3.4 s tiled, 32768^2 takes 0.40 s strided and 0.79 s tiled).
-    enum class column_strategy { automatic, strided, tiled };
+    // see hpxfft::util::column_strategy
+    using column_strategy = hpxfft::util::column_strategy;
 
     // ny: number of real values per row; 0 derives it from the row length as 2 * (n_col / 2 - 1)
     void initialize(vector_2d values_vec,
@@ -56,10 +54,9 @@ struct loop
     // must precede the plans: destroyed after them
     hpxfft::util::fftw_adapter::cleanup_guard fftw_cleanup_guard_;
     hpxfft::util::fftw_adapter::r2c_1d fft_r2c_adapter_;
-    // strided c2c plans of a block of columns and of the remaining columns (unplanned if there are none)
-    hpxfft::util::fftw_adapter::c2c_many fft_c2c_columns_;
-    hpxfft::util::fftw_adapter::c2c_many fft_c2c_tail_;
-    // contiguous c2c plan of the transposed rows (tiled strategy only)
+    // strided c2c plans of the columns (strided strategy)
+    hpxfft::util::strided_columns fft_c2c_columns_;
+    // contiguous c2c plan of the transposed rows (tiled strategy)
     hpxfft::util::fftw_adapter::c2c_1d fft_c2c_adapter_;
     // value vectors; the transposed copy exists only with the tiled strategy
     vector_2d values_vec_;

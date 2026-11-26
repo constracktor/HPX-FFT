@@ -5,19 +5,10 @@
 #include "../../../include/hpxfft/util/transpose.hpp"
 #include <algorithm>
 #include <hpx/parallel/algorithms/for_loop.hpp>
-#include <limits>
 #include <stdexcept>
 
 namespace
 {
-// Number of adjacent columns that one task transforms with a single strided plan. FFTW gathers them into a small
-// buffer, transforms them and scatters them back: a run of this many complex values per row is read at a time.
-constexpr std::size_t column_block = 32;
-
-// A column of more than this many bytes does not fit into the L2 cache of the target machines (512 KiB): the strided
-// column transforms then read from memory at a stride of one row per value and fall behind the tiled transposes.
-constexpr std::size_t column_cache_bytes = 512 * 1024;
-
 std::size_t tile_count(const std::size_t n)
 {
     return (n + hpxfft::util::transpose_tile - 1) / hpxfft::util::transpose_tile;
@@ -30,15 +21,10 @@ void hpxfft::fft2D::shared::loop::fft_1d_r2c_inplace(const std::size_t i)
     fft_r2c_adapter_.execute(values_vec_.row(i), reinterpret_cast<fftw_complex *>(values_vec_.row(i)));
 }
 
-// c2c in x-direction of the columns [block * column_block, (block + 1) * column_block), in place on the rows
+// c2c in x-direction of the columns of block `block`, in place on the rows
 void hpxfft::fft2D::shared::loop::fft_c2c_columns_inplace(const std::size_t block)
 {
-    const std::size_t first = block * column_block;
-    auto *data = reinterpret_cast<fftw_complex *>(values_vec_.row(0)) + first;
-    // the last block holds the remaining columns, unless all columns fit into one block
-    const bool full_block = first + column_block <= dim_c_y_ || dim_c_y_ <= column_block;
-    auto &adapter = full_block ? fft_c2c_columns_ : fft_c2c_tail_;
-    adapter.execute(data, data);
+    fft_c2c_columns_.execute(reinterpret_cast<fftw_complex *>(values_vec_.row(0)), block);
 }
 
 void hpxfft::fft2D::shared::loop::fft_1d_c2c_inplace(const std::size_t i)
@@ -116,7 +102,7 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::loop::fft_2d_r2c(const b
     else
     {
         start_first_trans = start_second_fft = t_.now();
-        const std::size_t n_blocks = (dim_c_y_ + column_block - 1) / column_block;
+        const std::size_t n_blocks = fft_c2c_columns_.blocks();
         for_each_index(parallel, n_blocks, [&](auto i) { fft_c2c_columns_inplace(i); });
     }
     auto stop_total = t_.now();
@@ -158,22 +144,11 @@ void hpxfft::fft2D::shared::loop::initialize(
     values_vec_ = std::move(values_vec);
     trans_values_vec_ = vector_2d();
     // parameters
-    if (values_vec_.n_col() % 2 != 0)
-    {
-        // the strided plans address the rows in whole complex values
-        throw std::invalid_argument("the row length (n_col) of the 2D shared loop must be even");
-    }
+    hpxfft::util::check_strided_shape_2d(values_vec_.n_row(), values_vec_.n_col(), "the 2D shared loop");
     dim_c_x_ = values_vec_.n_row();
     dim_c_y_ = values_vec_.n_col() / 2;
     dim_r_y_ = hpxfft::util::real_length(dim_c_y_, ny, "ny");
-    // FFTW doubles the strides internally (complex values are pairs of doubles), so they must stay below INT_MAX / 2
-    constexpr std::size_t max_stride = std::numeric_limits<int>::max() / 2;
-    if (dim_c_x_ > max_stride || dim_c_y_ > max_stride)
-    {
-        throw std::invalid_argument("the 2D shared loop supports dimensions up to INT_MAX / 2");
-    }
-    tiled_ = strategy == column_strategy::tiled
-             || (strategy == column_strategy::automatic && dim_c_x_ * sizeof(fftw_complex) > column_cache_bytes);
+    tiled_ = hpxfft::util::use_transposes(strategy, dim_c_x_);
     // FFTW planning with measure or higher overwrites the arrays it plans with, so the plans are made on scratch
     // arrays (the plans can be executed on any array with the same layout and alignment). The strided plans need the
     // layout of the whole matrix; the plans of single rows only one row.
@@ -194,8 +169,7 @@ void hpxfft::fft2D::shared::loop::initialize(
     // r2c in y-direction
     fft_r2c_adapter_ = hpxfft::util::fftw_adapter::r2c_1d();
     fft_r2c_adapter_.plan(dim_r_y_, PLAN_FLAG, scratch.row(0), scratch_c);
-    fft_c2c_columns_ = hpxfft::util::fftw_adapter::c2c_many();
-    fft_c2c_tail_ = hpxfft::util::fftw_adapter::c2c_many();
+    fft_c2c_columns_ = hpxfft::util::strided_columns();
     fft_c2c_adapter_ = hpxfft::util::fftw_adapter::c2c_1d();
     if (tiled_)
     {
@@ -205,30 +179,8 @@ void hpxfft::fft2D::shared::loop::initialize(
     }
     else
     {
-        // c2c in x-direction: column_block columns at a time, and the remaining columns
-        const std::size_t block = std::min(column_block, dim_c_y_);
-        const std::size_t tail = dim_c_y_ % column_block;
-        fft_c2c_columns_.plan(
-            static_cast<int>(dim_c_x_),
-            static_cast<int>(block),
-            static_cast<int>(dim_c_y_),
-            1,
-            PLAN_FLAG,
-            scratch_c,
-            scratch_c,
-            hpxfft::util::fftw_adapter::direction::forward);
-        if (tail > 0 && dim_c_y_ > column_block)
-        {
-            fft_c2c_tail_.plan(
-                static_cast<int>(dim_c_x_),
-                static_cast<int>(tail),
-                static_cast<int>(dim_c_y_),
-                1,
-                PLAN_FLAG,
-                scratch_c,
-                scratch_c,
-                hpxfft::util::fftw_adapter::direction::forward);
-        }
+        // c2c in x-direction: blocks of adjacent columns
+        fft_c2c_columns_.plan(dim_c_x_, dim_c_y_, PLAN_FLAG, scratch_c);
     }
     auto stop_plan = t_.now();
     measurements_["plan"] = stop_plan - start_plan;
@@ -244,20 +196,7 @@ void hpxfft::fft2D::shared::loop::initialize(
     }
     else
     {
-        double add_c2c, mul_c2c, fma_c2c;
-        fft_c2c_columns_.flops(&add_c2c, &mul_c2c, &fma_c2c);
-        const std::size_t tail = dim_c_y_ % column_block;
-        flops_columns = (dim_c_y_ / column_block) * (add_c2c + mul_c2c + fma_c2c);
-        if (dim_c_y_ <= column_block)
-        {
-            flops_columns = add_c2c + mul_c2c + fma_c2c;
-        }
-        else if (tail > 0)
-        {
-            double add_tail, mul_tail, fma_tail;
-            fft_c2c_tail_.flops(&add_tail, &mul_tail, &fma_tail);
-            flops_columns += add_tail + mul_tail + fma_tail;
-        }
+        flops_columns = fft_c2c_columns_.flops();
     }
     measurements_["plan_flops"] = dim_c_x_ * (add_r2c + mul_r2c + fma_r2c) + flops_columns;
     // allow one transform
@@ -291,15 +230,7 @@ void hpxfft::fft2D::shared::loop::write_plans_to_file(std::string file_path)
         fclose(file_name);
         return;
     }
-    fprintf(file_name, "FFTW c2c strided plan of the columns (%zu rows):\n", dim_c_x_);
-    fft_c2c_columns_.print_plan(file_name);
-    fprintf(file_name, "\n");
-    if (dim_c_y_ > column_block && dim_c_y_ % column_block > 0)
-    {
-        fprintf(file_name, "FFTW c2c strided plan of the last %zu columns:\n", dim_c_y_ % column_block);
-        fft_c2c_tail_.print_plan(file_name);
-        fprintf(file_name, "\n");
-    }
+    fft_c2c_columns_.print_plans(file_name);
     fprintf(file_name, "\n");
     // Close file
     fclose(file_name);
