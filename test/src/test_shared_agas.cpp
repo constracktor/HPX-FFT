@@ -1,5 +1,6 @@
 #include "../../core/include/hpxfft/2D/shared/agas.hpp"
 #include "../../core/include/hpxfft/util/print_vector_2d.hpp"
+#include "check_shared.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <complex>
@@ -90,6 +91,26 @@ int entrypoint_test1(int argc, char *argv[])
     REQUIRE_THROWS_AS(fft.initialize(std::move(short_rows), plan_flag, 7).get(), std::invalid_argument);
     // a failed initialize leaves nothing to transform
     REQUIRE_THROWS_AS(fft.fft_2d_r2c().get(), std::logic_error);
+
+    // against the naive DFT with the strided and the transposing column strategy
+    auto run = [](hpxfft::fft2D::shared::vector_2d input,
+                  const std::string &flag,
+                  std::size_t ny,
+                  check::column_strategy strategy)
+    {
+        hpxfft::fft2D::shared::agas fft;
+        fft.initialize(std::move(input), flag, ny, strategy).get();
+        return fft.fft_2d_r2c().get();
+    };
+    check::against_reference_2d(run);
+    check::automatic_matches_strided_2d(run);
+
+    // an odd row length cannot be addressed in whole complex values
+    {
+        hpxfft::fft2D::shared::agas fft;
+        CHECK_THROWS_AS(fft.initialize(hpxfft::fft2D::shared::vector_2d(4, 7, 0.0), "estimate", 4).get(),
+                        std::invalid_argument);
+    }
 
     return hpx::finalize();
 }
