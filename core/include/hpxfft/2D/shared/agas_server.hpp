@@ -4,6 +4,7 @@
 
 #include "../../util/adapter_fftw.hpp"
 #include "../../util/real.hpp"
+#include "../../util/strided_columns.hpp"
 #include "../../util/vector_2d.hpp"  // for hpxfft::util::vector_2d
 #include <hpx/future.hpp>
 #include <hpx/include/actions.hpp>
@@ -23,7 +24,11 @@ struct agas_server : hpx::components::component_base<agas_server>
 
     // ny: number of real values per row (even or odd); 0 derives the even length 2 * (n_col / 2 - 1) from the row
     // length. Throws std::invalid_argument if ny / 2 + 1 does not match the n_col / 2 complex values of a row.
-    void initialize(vector_2d values_vec, const std::string PLAN_FLAG, const std::size_t ny = 0);
+    // strategy: see hpxfft::util::column_strategy (strided plans in place, or the transposes of this variant)
+    void initialize(vector_2d values_vec,
+                    const std::string PLAN_FLAG,
+                    const std::size_t ny = 0,
+                    const hpxfft::util::column_strategy strategy = hpxfft::util::column_strategy::automatic);
 
     // One transform per initialize: the result is moved out of the object, so calling the transform again without a
     // new initialize throws std::logic_error.
@@ -34,9 +39,15 @@ struct agas_server : hpx::components::component_base<agas_server>
     HPX_DEFINE_COMPONENT_ACTION(agas_server, fft_2d_r2c, fft_2d_r2c_action)
 
   private:
+    // the two ways to transform the columns
+    vector_2d fft_2d_r2c_strided();
+    vector_2d fft_2d_r2c_transposing();
+
     // FFT backend
     void fft_1d_r2c_inplace(const std::size_t i);
     HPX_DEFINE_COMPONENT_ACTION(agas_server, fft_1d_r2c_inplace, fft_1d_r2c_inplace_action)
+    void fft_c2c_columns_inplace(const std::size_t block);
+    HPX_DEFINE_COMPONENT_ACTION(agas_server, fft_c2c_columns_inplace, fft_c2c_columns_inplace_action)
     void fft_1d_c2c_inplace(const std::size_t i);
     HPX_DEFINE_COMPONENT_ACTION(agas_server, fft_1d_c2c_inplace, fft_1d_c2c_inplace_action)
 
@@ -54,6 +65,10 @@ struct agas_server : hpx::components::component_base<agas_server>
     hpxfft::util::fftw_adapter::cleanup_guard fftw_cleanup_guard_;
     hpxfft::util::fftw_adapter::r2c_1d fft_r2c_adapter_;
     hpxfft::util::fftw_adapter::c2c_1d fft_c2c_adapter_;
+    // strided c2c plans of the columns (strided strategy)
+    hpxfft::util::strided_columns fft_c2c_columns_;
+    // columns are transformed through transposes (the transposed copy exists only then)
+    bool transposing_ = false;
     // value vectors
     vector_2d values_vec_;
     vector_2d trans_values_vec_;
