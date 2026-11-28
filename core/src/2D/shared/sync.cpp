@@ -23,12 +23,13 @@ void hpxfft::fft2D::shared::sync::transpose_shared_y_to_x(const std::size_t tile
 {
     const std::size_t first = tile * hpxfft::util::transpose_tile;
     const std::size_t count = std::min(hpxfft::util::transpose_tile, dim_c_y_ - first);
-    hpxfft::util::transpose_complex(values_vec_.row(0) + 2 * first,
-                                    values_vec_.n_col(),
-                                    trans_values_vec_.row(first),
-                                    trans_values_vec_.n_col(),
-                                    dim_c_x_,
-                                    count);
+    hpxfft::util::transpose_complex(
+        values_vec_.row(0) + 2 * first,
+        values_vec_.n_col(),
+        trans_values_vec_.row(first),
+        trans_values_vec_.n_col(),
+        dim_c_x_,
+        count);
 }
 
 // x-direction to y-direction for the same tile of rows of the transposed matrix: values(x, y) = trans(y, x)
@@ -36,12 +37,13 @@ void hpxfft::fft2D::shared::sync::transpose_shared_x_to_y(const std::size_t tile
 {
     const std::size_t first = tile * hpxfft::util::transpose_tile;
     const std::size_t count = std::min(hpxfft::util::transpose_tile, dim_c_y_ - first);
-    hpxfft::util::transpose_complex(trans_values_vec_.row(first),
-                                    trans_values_vec_.n_col(),
-                                    values_vec_.row(0) + 2 * first,
-                                    values_vec_.n_col(),
-                                    count,
-                                    dim_c_x_);
+    hpxfft::util::transpose_complex(
+        trans_values_vec_.row(first),
+        trans_values_vec_.n_col(),
+        values_vec_.row(0) + 2 * first,
+        values_vec_.n_col(),
+        count,
+        dim_c_x_);
 }
 
 // wrappers

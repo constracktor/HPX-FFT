@@ -23,12 +23,13 @@ void hpxfft::fft2D::shared::opt::transpose_shared_y_to_x(const std::size_t tile)
 {
     const std::size_t first = tile * hpxfft::util::transpose_tile;
     const std::size_t count = std::min(hpxfft::util::transpose_tile, dim_c_y_ - first);
-    hpxfft::util::transpose_complex(values_vec_.row(0) + 2 * first,
-                                    values_vec_.n_col(),
-                                    trans_values_vec_.row(first),
-                                    trans_values_vec_.n_col(),
-                                    dim_c_x_,
-                                    count);
+    hpxfft::util::transpose_complex(
+        values_vec_.row(0) + 2 * first,
+        values_vec_.n_col(),
+        trans_values_vec_.row(first),
+        trans_values_vec_.n_col(),
+        dim_c_x_,
+        count);
 }
 
 // x-direction to y-direction for the same tile of rows of the transposed matrix: values(x, y) = trans(y, x)
@@ -36,12 +37,13 @@ void hpxfft::fft2D::shared::opt::transpose_shared_x_to_y(const std::size_t tile)
 {
     const std::size_t first = tile * hpxfft::util::transpose_tile;
     const std::size_t count = std::min(hpxfft::util::transpose_tile, dim_c_y_ - first);
-    hpxfft::util::transpose_complex(trans_values_vec_.row(first),
-                                    trans_values_vec_.n_col(),
-                                    values_vec_.row(0) + 2 * first,
-                                    values_vec_.n_col(),
-                                    count,
-                                    dim_c_x_);
+    hpxfft::util::transpose_complex(
+        trans_values_vec_.row(first),
+        trans_values_vec_.n_col(),
+        values_vec_.row(0) + 2 * first,
+        values_vec_.n_col(),
+        count,
+        dim_c_x_);
 }
 
 // wrappers
@@ -135,15 +137,15 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::opt::fft_2d_r2c_transpos
     // transposes of a tile of rows from y-direction to x-direction
     for (std::size_t t = 0; t < tiles; ++t)
     {
-        trans_y_to_x_futures_[t] = all_r2c_futures
-                                       .then(
-                                           hpx::launch::sync,
-                                           [=, this](hpx::shared_future<void> r)
-                                           {
-                                               r.get();
-                                               return hpx::async(&hpxfft::fft2D::shared::opt::transpose_shared_y_to_x_wrapper, this, t);
-                                           })
-                                       .share();
+        trans_y_to_x_futures_[t] =
+            all_r2c_futures
+                .then(hpx::launch::sync,
+                      [=, this](hpx::shared_future<void> r)
+                      {
+                          r.get();
+                          return hpx::async(&hpxfft::fft2D::shared::opt::transpose_shared_y_to_x_wrapper, this, t);
+                      })
+                .share();
     }
     for (std::size_t i = 0; i < dim_c_y_; ++i)
     {
@@ -160,14 +162,14 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::opt::fft_2d_r2c_transpos
     for (std::size_t t = 0; t < tiles; ++t)
     {
         // transpose from x-direction to y-direction once the 1D FFTs of the tile are done
-        trans_x_to_y_futures_[t] = hpx::when_all(c2c_futures_.begin() + t * tile, c2c_futures_.begin() + std::min((t + 1) * tile, dim_c_y_))
-                                       .then(
-                                           hpx::launch::sync,
-                                           [=, this](hpx::future<vector_future> r)
-                                           {
-                                               hpx::wait_all(r.get());
-                                               return hpx::async(&hpxfft::fft2D::shared::opt::transpose_shared_x_to_y_wrapper, this, t);
-                                           });
+        trans_x_to_y_futures_[t] =
+            hpx::when_all(c2c_futures_.begin() + t * tile, c2c_futures_.begin() + std::min((t + 1) * tile, dim_c_y_))
+                .then(hpx::launch::sync,
+                      [=, this](hpx::future<vector_future> r)
+                      {
+                          hpx::wait_all(r.get());
+                          return hpx::async(&hpxfft::fft2D::shared::opt::transpose_shared_x_to_y_wrapper, this, t);
+                      });
     }
     // global synchronization step
     hpx::wait_all(trans_x_to_y_futures_);
