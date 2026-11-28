@@ -258,8 +258,8 @@ Notes on the run scripts:
 - The shared variants (2D and 3D loop, sync, opt, naive and agas) do not transpose: after the r2c transforms of the
   rows they transform the other dimensions in place with FFTW's strided batched plans, which gather a few adjacent
   columns into a small buffer (`fftw_adapter::c2c_many`). The variants keep their own task structure and
-  synchronization (parallel loop, global barriers, futures, AGAS actions). The 2D variants fall back to transposes
-  (tiled in the loop, the variant's own in the others) when one column exceeds the 512 KiB L2 cache (more than 32768
+  synchronization (parallel loop, global barriers, futures, AGAS actions). The 2D variants fall back to tiled
+  transposes (blocks of 8 rows or columns per task) when one column exceeds the 512 KiB L2 cache (more than 32768
   rows): the strided plans take 5.2 s on 32 threads at 65536 x 65536 against 3.4 s for the transposes, but 0.40 s
   against 0.79 s at 32768 x 32768. The strategy can be forced with the optional `column_strategy` argument of
   `initialize`; the threshold was measured on buran only. The distributed variants still transpose, and the
