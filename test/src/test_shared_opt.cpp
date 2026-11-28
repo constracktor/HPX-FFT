@@ -56,6 +56,7 @@ int entrypoint_test1(int argc, char *argv[])
     };
     check::against_reference_2d(run);
     check::automatic_matches_strided_2d(run);
+    check::few_stacks_2d(run);
 
     // an odd row length cannot be addressed in whole complex values
     {

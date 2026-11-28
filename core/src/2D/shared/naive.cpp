@@ -79,6 +79,10 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::naive::fft_2d_r2c()
     return transposing_ ? fft_2d_r2c_transposing() : fft_2d_r2c_strided();
 }
 
+// The continuations run inline (launch::sync) and only spawn the work with hpx::async, which stages it without a stack.
+// An asynchronous continuation is created at once as an HPX thread with its own stack when its future becomes ready,
+// and a continuation that returns a future keeps that thread until the returned future is ready: with tens of
+// thousands of rows the stacks exceed vm.max_map_count (two mappings each) and HPX fails to allocate thread stacks.
 hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::naive::fft_2d_r2c_strided()
 {
     auto start_total = t_.now();
@@ -95,6 +99,7 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::naive::fft_2d_r2c_stride
     {
         // 1D FFT in x-direction of a block of columns, in place
         c2c_futures_[block] = all_r2c_futures.then(
+            hpx::launch::sync,
             [=, this](hpx::shared_future<vector_future> r)
             {
                 r.get();
@@ -129,6 +134,7 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::naive::fft_2d_r2c_transp
         trans_y_to_x_futures_[t] =
             hpx::when_all(r2c_futures_.begin() + t * tile, r2c_futures_.begin() + std::min((t + 1) * tile, dim_c_x_))
                 .then(
+                    hpx::launch::sync,
                     [=, this](hpx::future<vector_future> r)
                     {
                         r.get();
@@ -141,6 +147,7 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::naive::fft_2d_r2c_transp
     {
         // 1D FFT in x-direction
         c2c_futures_[i] = all_trans_y_to_x_futures.then(
+            hpx::launch::sync,
             [=, this](hpx::shared_future<vector_future> r)
             {
                 r.get();
@@ -153,6 +160,7 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::naive::fft_2d_r2c_transp
         trans_x_to_y_futures_[t] =
             hpx::when_all(c2c_futures_.begin() + t * tile, c2c_futures_.begin() + std::min((t + 1) * tile, dim_c_y_))
                 .then(
+                    hpx::launch::sync,
                     [=, this](hpx::future<vector_future> r)
                     {
                         r.get();

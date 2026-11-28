@@ -5,10 +5,14 @@
 #include "../../core/include/hpxfft/util/vector_3d.hpp"
 #include "reference_dft.hpp"
 #include <algorithm>
+#include <atomic>
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <fstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -90,6 +94,70 @@ void automatic_matches_strided_2d(Run &&run)
         for (std::size_t y = 0; y < n_col; ++y)
         {
             max_error = std::max(max_error, std::abs(automatic(x, y) - strided(x, y)));
+            max_abs = std::max(max_abs, std::abs(strided(x, y)));
+        }
+    }
+    CHECK(max_error < 1e-9 * max_abs);
+}
+
+// Number of memory mappings of the process (0 without /proc/self/maps). HPX maps every thread stack with a guard page,
+// so the mappings follow the number of thread stacks; vm.max_map_count limits them (65530 by default).
+inline std::size_t count_mappings()
+{
+    std::ifstream maps("/proc/self/maps");
+    std::size_t lines = 0;
+    for (std::string line; std::getline(maps, line);)
+    {
+        ++lines;
+    }
+    return lines;
+}
+
+// The transposing strategy with many columns (20000 rows of the transposed matrix) must not hold a thread stack per
+// row of the transposed matrix while the transform runs: at 65536^2 such stacks exceeded vm.max_map_count, HPX failed
+// to allocate thread stacks and the transform hung. The number of mappings is sampled during the transform and must
+// stay well below the two per row that a stack per row takes.
+template <typename Run>
+void few_stacks_2d(Run &&run)
+{
+    const std::size_t nx = 8, dcy = 20'000, ny = 2 * (dcy - 1);
+    auto make_input = [&]()
+    {
+        hpxfft::util::vector_2d<double> input(nx, 2 * dcy, 0.0);
+        for (std::size_t x = 0; x < nx; ++x)
+        {
+            for (std::size_t y = 0; y < ny; ++y)
+            {
+                input(x, y) = reference::input_value(x, y, 0);
+            }
+        }
+        return input;
+    };
+    const auto strided = run(make_input(), "estimate", ny, column_strategy::strided);
+    auto input = make_input();
+    const std::size_t before = count_mappings();
+    std::atomic<bool> done{ false };
+    std::size_t peak = before;
+    std::thread sampler(
+        [&]
+        {
+            while (!done.load())
+            {
+                peak = std::max(peak, count_mappings());
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        });
+    const auto tiled = run(std::move(input), "estimate", ny, column_strategy::tiled);
+    done.store(true);
+    sampler.join();
+    INFO("mappings before " << before << ", peak " << peak);
+    CHECK(peak < before + dcy / 4);
+    double max_error = 0.0, max_abs = 0.0;
+    for (std::size_t x = 0; x < nx; ++x)
+    {
+        for (std::size_t y = 0; y < 2 * dcy; ++y)
+        {
+            max_error = std::max(max_error, std::abs(tiled(x, y) - strided(x, y)));
             max_abs = std::max(max_abs, std::abs(strided(x, y)));
         }
     }
