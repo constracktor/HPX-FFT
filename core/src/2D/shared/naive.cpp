@@ -92,23 +92,26 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::naive::fft_2d_r2c_stride
         // 1d FFT r2c in y-direction
         r2c_futures_[i] = hpx::async(&fft_1d_r2c_inplace_wrapper, this, i);
     }
-    // global synchronization
-    hpx::shared_future<vector_future> all_r2c_futures = hpx::when_all(r2c_futures_);
+    // global synchronization: ready when all are done, failed if any failed (the futures that when_all yields
+    // keep their errors)
+    hpx::shared_future<void> all_r2c_futures =
+        hpx::when_all(r2c_futures_)
+            .then(hpx::launch::sync, [](hpx::future<vector_future> r) { hpx::wait_all(r.get()); })
+            .share();
     // second dimension
     for (std::size_t block = 0; block < c2c_futures_.size(); ++block)
     {
         // 1D FFT in x-direction of a block of columns, in place
         c2c_futures_[block] = all_r2c_futures.then(
             hpx::launch::sync,
-            [=, this](hpx::shared_future<vector_future> r)
+            [=, this](hpx::shared_future<void> r)
             {
                 r.get();
                 return hpx::async([this, block] { fft_c2c_columns_inplace(block); });
             });
     }
-    hpx::shared_future<vector_future> all_c2c_futures = hpx::when_all(c2c_futures_);
     // global synchronization step
-    all_c2c_futures.get();
+    hpx::wait_all(c2c_futures_);
     auto stop_total = t_.now();
     ////////////////////////////////////////////////////////////////
     // additional runtimes
@@ -137,18 +140,22 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::naive::fft_2d_r2c_transp
                     hpx::launch::sync,
                     [=, this](hpx::future<vector_future> r)
                     {
-                        r.get();
+                        hpx::wait_all(r.get());
                         return hpx::async(&hpxfft::fft2D::shared::naive::transpose_shared_y_to_x_wrapper, this, t);
                     });
     }
-    hpx::shared_future<vector_future> all_trans_y_to_x_futures = hpx::when_all(trans_y_to_x_futures_);
+    // ready when all are done, failed if any failed (the futures that when_all yields keep their errors)
+    hpx::shared_future<void> all_trans_y_to_x_futures =
+        hpx::when_all(trans_y_to_x_futures_)
+            .then(hpx::launch::sync, [](hpx::future<vector_future> r) { hpx::wait_all(r.get()); })
+            .share();
     // second dimension
     for (std::size_t i = 0; i < dim_c_y_; ++i)
     {
         // 1D FFT in x-direction
         c2c_futures_[i] = all_trans_y_to_x_futures.then(
             hpx::launch::sync,
-            [=, this](hpx::shared_future<vector_future> r)
+            [=, this](hpx::shared_future<void> r)
             {
                 r.get();
                 return hpx::async(&fft_1d_c2c_inplace_wrapper, this, i);
@@ -163,13 +170,12 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::naive::fft_2d_r2c_transp
                     hpx::launch::sync,
                     [=, this](hpx::future<vector_future> r)
                     {
-                        r.get();
+                        hpx::wait_all(r.get());
                         return hpx::async(&hpxfft::fft2D::shared::naive::transpose_shared_x_to_y_wrapper, this, t);
                     });
     }
-    hpx::shared_future<vector_future> all_trans_x_to_y_futures = hpx::when_all(trans_x_to_y_futures_);
     // global synchronization step
-    all_trans_x_to_y_futures.get();
+    hpx::wait_all(trans_x_to_y_futures_);
     auto stop_total = t_.now();
     ////////////////////////////////////////////////////////////////
     // additional runtimes
