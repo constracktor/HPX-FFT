@@ -7,14 +7,6 @@
 #include <hpx/parallel/algorithms/for_loop.hpp>
 #include <stdexcept>
 
-namespace
-{
-std::size_t tile_count(const std::size_t n)
-{
-    return (n + hpxfft::util::transpose_tile - 1) / hpxfft::util::transpose_tile;
-}
-}  // namespace
-
 // FFT backend
 void hpxfft::fft2D::shared::loop::fft_1d_r2c_inplace(const std::size_t i)
 {
@@ -93,11 +85,11 @@ hpxfft::fft2D::shared::vector_2d hpxfft::fft2D::shared::loop::fft_2d_r2c(const b
     if (tiled_)
     {
         start_first_trans = t_.now();
-        for_each_index(parallel, tile_count(dim_c_y_), [&](auto i) { transpose_shared_y_to_x(i); });
+        for_each_index(parallel, hpxfft::util::transpose_tiles(dim_c_y_), [&](auto i) { transpose_shared_y_to_x(i); });
         start_second_fft = t_.now();
         for_each_index(parallel, dim_c_y_, [&](auto i) { fft_1d_c2c_inplace(i); });
         start_second_trans = t_.now();
-        for_each_index(parallel, tile_count(dim_c_x_), [&](auto i) { transpose_shared_x_to_y(i); });
+        for_each_index(parallel, hpxfft::util::transpose_tiles(dim_c_x_), [&](auto i) { transpose_shared_x_to_y(i); });
     }
     else
     {

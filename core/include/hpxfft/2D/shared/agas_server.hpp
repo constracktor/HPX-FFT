@@ -74,7 +74,7 @@ struct agas_server : hpx::components::component_base<agas_server>
     vector_2d trans_values_vec_;
     // future vectors
     vector_future r2c_futures_;
-    vector_future trans_y_to_x_futures_;
+    std::vector<hpx::shared_future<void>> trans_y_to_x_futures_;
     vector_future c2c_futures_;
     vector_future trans_x_to_y_futures_;
     // set by a successful initialize, cleared by the transform (initialize + one transform per object)

@@ -13,6 +13,9 @@ namespace hpxfft::util
 // edge length (in complex values) of the square tiles of transpose_complex
 constexpr std::size_t transpose_tile = 8;
 
+// number of tiles of transpose_tile values that cover n values
+inline std::size_t transpose_tiles(const std::size_t n) { return (n + transpose_tile - 1) / transpose_tile; }
+
 // Out-of-place transpose of a matrix of complex values stored as pairs of doubles:
 // dst(c, r) = src(r, c) for r < rows and c < cols, with
 //   src(r, c) = (src[r * src_ld + 2 * c], src[r * src_ld + 2 * c + 1]),
