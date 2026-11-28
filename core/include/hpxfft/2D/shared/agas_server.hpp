@@ -48,7 +48,7 @@ struct agas_server : hpx::components::component_base<agas_server>
     HPX_DEFINE_COMPONENT_ACTION(agas_server, fft_1d_r2c_inplace, fft_1d_r2c_inplace_action)
     void fft_c2c_columns_inplace(const std::size_t block);
     HPX_DEFINE_COMPONENT_ACTION(agas_server, fft_c2c_columns_inplace, fft_c2c_columns_inplace_action)
-    void fft_1d_c2c_inplace(const std::size_t i);
+    void fft_1d_c2c_inplace(const std::size_t tile);
     HPX_DEFINE_COMPONENT_ACTION(agas_server, fft_1d_c2c_inplace, fft_1d_c2c_inplace_action)
 
     // transpose
