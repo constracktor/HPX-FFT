@@ -21,6 +21,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
     ////////////////////////////////////////////////////////////////
     // Parameters and Data structures
     const std::string plan_flag = vm["plan"].as<std::string>();
+    const auto strategy = hpxfft::util::parse_column_strategy(vm["column_strategy"].as<std::string>());
     std::string wisdom_file = vm["wisdom_file"].as<std::string>();
     bool print_result = vm["result"].as<bool>();
     bool print_header = vm["header"].as<bool>();
@@ -69,7 +70,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
         std::cout << "No FFTW wisdom imported from " << wisdom_file << "\n";
     }
     auto start_total = t.now();
-    hpx::future<void> future_initialize = fft_computer.initialize(std::move(values_vec), plan_flag, dim_r_y);
+    hpx::future<void> future_initialize = fft_computer.initialize(std::move(values_vec), plan_flag, dim_r_y, strategy);
     future_initialize.get();
     auto stop_init = t.now();
     hpx::future<hpxfft::fft2D::shared::vector_2d> future_result = fft_computer.fft_2d_r2c();
@@ -129,6 +130,9 @@ int main(int argc, char *argv[])
         "nx", value<std::size_t>()->default_value(8), "Total x dimension")(
         "ny", value<std::size_t>()->default_value(14), "Total y dimension")(
         "plan", value<std::string>()->default_value("estimate"), "FFTW plan (default: estimate)")(
+        "column_strategy",
+        value<std::string>()->default_value("automatic"),
+        "Columns: automatic, strided (in place) or tiled (transposes) (default: automatic)")(
         "wisdom_file",
         value<std::string>()->default_value(""),
         "FFTW wisdom file: imported before and exported after planning (default: none)")(

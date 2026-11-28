@@ -102,7 +102,9 @@ The executables are built in `examples/hpxfft/build`:
 
 All examples take `--nx`, `--ny` (and `--nz` in 3D), `--plan` (FFTW planning flag: estimate, measure, patient or
 exhaustive), `--header` (write the header of the runtime file), `--result` (print the result) and `--wisdom_file`
-(see below). The shared loop examples choose `--run=par` (default) or `seq`. In the distributed examples `--run`
+(see below). The 2D shared examples choose how the columns are transformed with `--column_strategy=automatic`
+(default), `strided` (in place) or `tiled` (transposes). The shared loop examples choose `--run=par` (default) or
+`seq`. In the distributed examples `--run`
 selects the communication:
 
 | `--run` | Description | Examples |

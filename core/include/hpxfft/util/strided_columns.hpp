@@ -5,6 +5,7 @@
 #include "adapter_fftw.hpp"
 #include <cstddef>
 #include <cstdio>
+#include <stdexcept>
 #include <string>
 
 namespace hpxfft::util
@@ -27,6 +28,24 @@ inline bool use_transposes(const column_strategy strategy, const std::size_t n_r
 {
     return strategy == column_strategy::tiled
            || (strategy == column_strategy::automatic && n_row * sizeof(fftw_complex) > column_cache_bytes);
+}
+
+// column_strategy from its name (automatic, strided or tiled); throws std::invalid_argument for other names
+inline column_strategy parse_column_strategy(const std::string &name)
+{
+    if (name == "automatic")
+    {
+        return column_strategy::automatic;
+    }
+    if (name == "strided")
+    {
+        return column_strategy::strided;
+    }
+    if (name == "tiled")
+    {
+        return column_strategy::tiled;
+    }
+    throw std::invalid_argument("unknown column strategy " + name + " (automatic, strided or tiled)");
 }
 
 // Throws std::invalid_argument if a row of n_col doubles cannot be addressed in whole complex values (odd n_col) or if
