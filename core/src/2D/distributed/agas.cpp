@@ -160,6 +160,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::agas_server::f
         r2c_futures_[i] = hpx::async(fft_1d_r2c_inplace_action(), get_id(), i);
         // prepare for communication
         split_vec_futures_[i] = r2c_futures_[i].then(
+            hpx::launch::sync,
             [=, this](hpx::future<void> r)
             {
                 r.get();
@@ -175,6 +176,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::agas_server::f
         for (std::size_t i = 0; i < num_localities_; ++i)
         {
             communication_futures_[i] = all_split_vec_futures.then(
+                hpx::launch::sync,
                 [=, this](hpx::shared_future<vector_future> r)
                 {
                     r.get();
@@ -187,6 +189,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::agas_server::f
             for (std::size_t i = 0; i < num_localities_; ++i)
             {
                 trans_y_to_x_futures_[k][i] = communication_futures_[i].then(
+                    hpx::launch::sync,
                     [=, this](hpx::shared_future<void> r)
                     {
                         r.get();
@@ -199,6 +202,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::agas_server::f
     {
         // all to all operation
         communication_futures_[0] = all_split_vec_futures.then(
+            hpx::launch::sync,
             [=, this](hpx::shared_future<vector_future> r)
             {
                 r.get();
@@ -210,6 +214,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::agas_server::f
             for (std::size_t i = 0; i < num_localities_; ++i)
             {
                 trans_y_to_x_futures_[k][i] = communication_futures_[0].then(
+                    hpx::launch::sync,
                     [=, this](hpx::shared_future<void> r)
                     {
                         r.get();
@@ -229,6 +234,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::agas_server::f
         hpx::future<vector_future> all_trans_y_to_x_i_futures = hpx::when_all(trans_y_to_x_futures_[i]);
         // 1D FFT in x-direction
         c2c_futures_[i] = all_trans_y_to_x_i_futures.then(
+            hpx::launch::sync,
             [=, this](hpx::future<vector_future> r)
             {
                 r.get();
@@ -236,6 +242,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::agas_server::f
             });
         // prepare for communication
         split_trans_vec_futures_[i] = c2c_futures_[i].then(
+            hpx::launch::sync,
             [=, this](hpx::future<void> r)
             {
                 r.get();
@@ -252,6 +259,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::agas_server::f
         for (std::size_t i = 0; i < num_localities_; ++i)
         {
             communication_futures_[i] = all_split_trans_vec_futures.then(
+                hpx::launch::sync,
                 [=, this](hpx::shared_future<vector_future> r)
                 {
                     r.get();
@@ -264,6 +272,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::agas_server::f
             for (std::size_t i = 0; i < num_localities_; ++i)
             {
                 trans_x_to_y_futures_[j][i] = communication_futures_[i].then(
+                    hpx::launch::sync,
                     [=, this](hpx::shared_future<void> r)
                     {
                         r.get();
@@ -276,6 +285,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::agas_server::f
     {
         // all to all operation
         communication_futures_[0] = all_split_trans_vec_futures.then(
+            hpx::launch::sync,
             [=, this](hpx::shared_future<vector_future> r)
             {
                 r.get();
@@ -287,6 +297,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::agas_server::f
             for (std::size_t i = 0; i < num_localities_; ++i)
             {
                 trans_x_to_y_futures_[k][i] = communication_futures_[0].then(
+                    hpx::launch::sync,
                     [=, this](hpx::shared_future<void> r)
                     {
                         r.get();
