@@ -50,6 +50,7 @@ hpxfft::fft3D::shared::vector_3d hpxfft::fft3D::shared::naive::fft_3d_r2c()
     for (std::size_t i = 0; i < dim_c_x_; ++i)
     {
         fft_y_c2c_futures_[i] = all_fft_z_r2c_futures.then(
+            hpx::launch::sync,
             [=, this](hpx::shared_future<vector_future> r)
             {
                 r.get();
@@ -63,6 +64,7 @@ hpxfft::fft3D::shared::vector_3d hpxfft::fft3D::shared::naive::fft_3d_r2c()
     for (std::size_t j = 0; j < dim_c_y_; ++j)
     {
         fft_x_c2c_futures_[j] = all_fft_y_c2c_futures.then(
+            hpx::launch::sync,
             [=, this](hpx::shared_future<vector_future> r)
             {
                 r.get();
