@@ -116,8 +116,9 @@ inline std::size_t count_mappings()
 // The transposing strategy with many columns (20000 rows of the transposed matrix) must not hold a thread stack per
 // row of the transposed matrix while the transform runs: at 65536^2 such stacks exceeded vm.max_map_count, HPX failed
 // to allocate thread stacks and the transform hung. The number of mappings is sampled during the transform and must
-// stay well below the two per row that a stack per row takes. Columns of 256 values make the tasks long enough for
-// the stacks to pile up (with 8 values the per-row continuations of the former opt finished too fast to show them).
+// stay well below the two per row that a stack per row takes (40000); a stack per tile of 8 rows takes 5000. Columns of
+// 256 values make the tasks long enough for the stacks to pile up (with 8 values the per-row continuations of the
+// former opt finished too fast to show them).
 template <typename Run>
 void few_stacks_2d(Run &&run)
 {
@@ -152,7 +153,7 @@ void few_stacks_2d(Run &&run)
     done.store(true);
     sampler.join();
     INFO("mappings before " << before << ", peak " << peak);
-    CHECK(peak < before + dcy / 4);
+    CHECK(peak < before + dcy / 2);
     double max_error = 0.0, max_abs = 0.0;
     for (std::size_t x = 0; x < nx; ++x)
     {
