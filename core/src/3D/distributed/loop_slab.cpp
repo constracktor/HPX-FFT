@@ -396,18 +396,12 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::slab::ff
                 // fft for y direction
                 fft_1d_c2c_y_inplace(i, j);
             }
-        });
-    auto start_first_split = t_.now();
-    // splitting along the third dimesion (y)
-    hpx::experimental::for_loop(
-        hpx::execution::par,
-        0,
-        n_x_local_,
-        [&](auto i)
-        {
-            // rearrange for communication step
+            // rearrange the slice for the communication step (split along the third dimension, y) while it is still
+            // in cache (fused with the FFTs)
             split_permuted_vec(i, 0);
         });
+    // the split is part of the FFT task: first_split is 0
+    auto start_first_split = t_.now();
     // communication for FFT in third dimension
     auto start_first_comm = t_.now();
     if (COMM_FLAG_ == "scatter")
@@ -483,7 +477,14 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::slab::ff
                 // 1D FFT c2c in x-direction
                 fft_1d_c2c_x_inplace(i, j);
             }
+            if (!transposed_out_)
+            {
+                // rearrange the slice for the final communication step while it is still in cache (fused with the
+                // FFTs)
+                split_vec(i, 0);
+            }
         });
+    // the split is part of the FFT task: second_split is 0
     auto start_second_split = t_.now();
     if (transposed_out_)
     {
@@ -502,16 +503,6 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::slab::ff
         measurements_["third_permute"] = 0.0;
         return std::move(values_vec_);
     }
-    // splitting matrix for final communication
-    hpx::experimental::for_loop(
-        hpx::execution::par,
-        0,
-        n_y_local_,
-        [&](auto i)
-        {
-            // rearrange for communication step
-            split_vec(i, 0);
-        });
     // communication to get original data layout
     auto start_second_comm = t_.now();
     if (COMM_FLAG_ == "scatter")
