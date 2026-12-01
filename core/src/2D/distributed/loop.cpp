@@ -195,17 +195,11 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::loop::fft_2d_r
         {
             // 1d FFT r2c in y-direction
             fft_1d_r2c_inplace(i);
-        });
-    auto start_first_split = t_.now();
-    hpx::experimental::for_loop(
-        hpx::execution::par,
-        0,
-        n_x_local_,
-        [&](auto i)
-        {
-            // rearrange for communication step
+            // rearrange the row for the communication step while it is still in cache (fused with the FFT)
             split_vec(i);
         });
+    // the split is part of the FFT task: first_split is 0
+    auto start_first_split = t_.now();
     // communication for FFT in second dimension
     auto start_first_comm = t_.now();
     if (COMM_FLAG_ == "scatter")
@@ -258,7 +252,13 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::loop::fft_2d_r
         {
             // 1D FFT c2c in x-direction
             fft_1d_c2c_inplace(i);
+            if (!transposed_out_)
+            {
+                // rearrange the row for the communication step while it is still in cache (fused with the FFT)
+                split_trans_vec(i);
+            }
         });
+    // the split is part of the FFT task: second_split is 0
     auto start_second_split = t_.now();
     if (transposed_out_)
     {
@@ -275,15 +275,6 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::loop::fft_2d_r
         measurements_["second_trans"] = 0.0;
         return std::move(trans_values_vec_);
     }
-    hpx::experimental::for_loop(
-        hpx::execution::par,
-        0,
-        n_y_local_,
-        [&](auto i)
-        {
-            // rearrange for communication step
-            split_trans_vec(i);
-        });
     // communication to get original data layout
     auto start_second_comm = t_.now();
     if (COMM_FLAG_ == "scatter")
