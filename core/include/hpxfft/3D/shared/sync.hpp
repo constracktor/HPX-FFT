@@ -30,7 +30,7 @@ struct sync : public base
 
   private:
     // static wrappers
-    static void fft_1d_r2c_inplace_wrapper(sync *th, const std::size_t i, const std::size_t j);
+    static void fft_1d_r2c_row_wrapper(sync *th, const std::size_t i);
     static void fft_c2c_y_slice_wrapper(sync *th, const std::size_t i);
     static void fft_c2c_x_slice_wrapper(sync *th, const std::size_t j);
 

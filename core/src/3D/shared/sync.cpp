@@ -6,15 +6,18 @@ void hpxfft::fft3D::shared::sync::initialize(vector_3d values_vec, const std::st
 {
     initialize_strided(std::move(values_vec), PLAN_FLAG, nz, "the 3D shared sync");
     // resize futures
-    fft_z_r2c_futures_.resize(dim_c_x_ * dim_c_y_);
+    fft_z_r2c_futures_.resize(dim_c_x_);
     fft_y_c2c_futures_.resize(dim_c_x_);
     fft_x_c2c_futures_.resize(dim_c_y_);
 }
 
-// wrapper for fft_1d_r2c_inplace to use with hpx::async
-void hpxfft::fft3D::shared::sync::fft_1d_r2c_inplace_wrapper(sync *th, const std::size_t i, const std::size_t j)
+// one task per x-slice: the r2c transforms of all its rows (a task per row is too small to pay for its scheduling)
+void hpxfft::fft3D::shared::sync::fft_1d_r2c_row_wrapper(sync *th, const std::size_t i)
 {
-    th->fft_1d_r2c_inplace(i, j);
+    for (std::size_t j = 0; j < th->dim_c_y_; ++j)
+    {
+        th->fft_1d_r2c_inplace(i, j);
+    }
 }
 
 void hpxfft::fft3D::shared::sync::fft_c2c_y_slice_wrapper(sync *th, const std::size_t i)
@@ -38,10 +41,7 @@ hpxfft::fft3D::shared::vector_3d hpxfft::fft3D::shared::sync::fft_3d_r2c()
     // First dimension (Z)
     for (std::size_t i = 0; i < dim_c_x_; ++i)
     {
-        for (std::size_t j = 0; j < dim_c_y_; ++j)
-        {
-            fft_z_r2c_futures_[i * dim_c_y_ + j] = hpx::async(&fft_1d_r2c_inplace_wrapper, this, i, j);
-        }
+        fft_z_r2c_futures_[i] = hpx::async(&fft_1d_r2c_row_wrapper, this, i);
     }
     hpx::wait_all(fft_z_r2c_futures_);
     auto start_second_fft = t_.now();
