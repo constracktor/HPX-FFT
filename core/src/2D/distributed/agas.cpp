@@ -307,10 +307,10 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::agas_server::f
         }
     }
     // wait for every task to finish
-    for (std::size_t i = 0; i < n_x_local_; ++i)
+    for (std::size_t i = 0; i < n_y_local_; ++i)
     {
         hpx::wait_all(trans_x_to_y_futures_[i]);
-    };
+    }
     return std::move(values_vec_);
 }
 
@@ -419,12 +419,12 @@ void hpxfft::fft2D::distributed::agas_server::initialize(
     c2c_futures_.resize(n_y_local_);
     split_trans_vec_futures_.resize(n_y_local_);
     trans_y_to_x_futures_.resize(n_y_local_);
-    trans_x_to_y_futures_.resize(n_x_local_);
+    trans_x_to_y_futures_.resize(n_y_local_);
     for (std::size_t i = 0; i < n_y_local_; ++i)
     {
         trans_y_to_x_futures_[i].resize(num_localities_);
     }
-    for (std::size_t i = 0; i < n_x_local_; ++i)
+    for (std::size_t i = 0; i < n_y_local_; ++i)
     {
         trans_x_to_y_futures_[i].resize(num_localities_);
     }

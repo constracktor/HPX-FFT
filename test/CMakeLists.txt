@@ -288,6 +288,11 @@ foreach(l 1 2)
 endforeach()
 add_distributed_test(dist_agas2d_L2_8x6_scatter 2 --mode=agas2d --nx=8 --ny=6
                      --run=scatter)
+# more y rows than x rows per locality (n_y_local > n_x_local) sizes the transpose futures by y
+foreach(flag scatter all_to_all)
+  add_distributed_test(dist_agas2d_L4_4x14_${flag} 4 --mode=agas2d --nx=4
+                       --ny=14 --run=${flag})
+endforeach()
 
 add_distributed_test(
   dist_reject_agas2d_indivisible_y
