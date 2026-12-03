@@ -39,6 +39,7 @@ struct base
     real get_measurement(const std::string &name) const;
 
     // Skip the final exchange(s) and keep the result in the transposed layout (like FFTW_MPI_TRANSPOSED_OUT).
+    // Call it before initialize: the buffers of the skipped exchange(s) are then not allocated.
     void set_transposed_output(bool transposed_out) { transposed_out_ = transposed_out; }
 
     // Parameters of the hierarchical communicators used by the run flag "scatter_hierarchical" (reference): number of

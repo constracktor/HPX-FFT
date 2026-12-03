@@ -58,8 +58,12 @@ void hpxfft::fft3D::distributed::loop::pencil::initialize(
         permuted_values_prep_[i] = vector_3d(n_x_local_, n_z_local_, 2 * n_y_local_, vector_3d::uninitialized);
         values_prep_[i] =
             vector_3d(n_x_local_, n_y_local_, 2 * (z_offsets_[i + 1] - z_offsets_[i]), vector_3d::uninitialized);
-        permuted_values_prep2_[i] = vector_3d(n_x_local_, n_z_local_, 2 * n_y_local_, vector_3d::uninitialized);
-        values_prep2_[i] = vector_3d(n_y_local_, n_z_local_, 2 * n_x_local_, vector_3d::uninitialized);
+        // the buffers of the exchanges back to the original layout are only needed without transposed output
+        if (!transposed_out_)
+        {
+            permuted_values_prep2_[i] = vector_3d(n_x_local_, n_z_local_, 2 * n_y_local_, vector_3d::uninitialized);
+            values_prep2_[i] = vector_3d(n_y_local_, n_z_local_, 2 * n_x_local_, vector_3d::uninitialized);
+        }
     }
     // create FFTW plans
     // r2c in z-direction
