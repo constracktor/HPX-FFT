@@ -31,7 +31,7 @@ COLLECTIVE=$1
 # Check if COLLECITVE was provided
 if [ -z "$COLLECTIVE" ]; then
     echo "Error: COLLECTIVE parameter not set."
-    echo "Usage: message_benchmark.sh scatter/all_to_all"
+    echo "Usage: message_3D_benchmark.sh scatter/all_to_all"
     exit 1
 fi
 # Set HPX Parcelport
@@ -39,7 +39,7 @@ PARCELPORT=$2
 # Check if COLLECITVE was provided
 if [ -z "$PARCELPORT" ]; then
     echo "Error: Parcelport parameter not set."
-    echo "Usage: message_benchmark.sh scatter/all_to_all tcp/mpi/lci"
+    echo "Usage: message_3D_benchmark.sh scatter/all_to_all tcp/mpi/lci"
     exit 1
 fi
 ################################################################################

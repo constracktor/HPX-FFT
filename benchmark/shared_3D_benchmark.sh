@@ -53,7 +53,7 @@ FFTW_PLAN=$1
 # Check if FFTW_PLAN was provided
 if [ -z "$FFTW_PLAN" ]; then
     echo "Error: FFTW_PLAN parameter not set."
-    echo "Usage: shared_benchmark.sh estimate/measure"
+    echo "Usage: shared_3D_benchmark.sh estimate/measure"
     exit 1
 fi
 ################################################################################

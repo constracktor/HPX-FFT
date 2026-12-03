@@ -44,7 +44,7 @@ FFTW_PLAN=$1
 # Check if FFTW_PLAN was provided
 if [ -z "$FFTW_PLAN" ]; then
     echo "Error: FFTW_PLAN parameter not set."
-    echo "Usage: distributed_benchmark.sh estimate/measure scatter/all_to_all tcp/mpi/lci"
+    echo "Usage: distributed_3D_benchmark.sh estimate/measure scatter/all_to_all tcp/mpi/lci"
     exit 1
 fi
 # Set Collective
@@ -52,7 +52,7 @@ COLLECTIVE=$2
 # Check if COLLECITVE was provided
 if [ -z "$COLLECTIVE" ]; then
     echo "Error: COLLECTIVE parameter not set."
-    echo "Usage: distributed_benchmark.sh estimate/measure scatter/all_to_all tcp/mpi/lci"
+    echo "Usage: distributed_3D_benchmark.sh estimate/measure scatter/all_to_all tcp/mpi/lci"
     exit 1
 fi
 # Set HPX Parcelport
@@ -60,7 +60,7 @@ PARCELPORT=$3
 # Check if COLLECITVE was provided
 if [ -z "$PARCELPORT" ]; then
     echo "Error: Parcelport parameter not set."
-    echo "Usage: distributed_benchmark.sh estimate/measure scatter/all_to_all tcp/mpi/lci"
+    echo "Usage: distributed_3D_benchmark.sh estimate/measure scatter/all_to_all tcp/mpi/lci"
     exit 1
 fi
 
