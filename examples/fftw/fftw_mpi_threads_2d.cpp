@@ -154,13 +154,16 @@ int main(int argc, char *argv[])
         {
             for (std::size_t i = i_begin; i < i_end; ++i)
             {
-                const std::size_t row = std::size_t(dim_r_y + 2) * i;
+                const std::size_t row = std::size_t(2 * dim_c_y) * i;
                 for (std::size_t j = 0; j < dim_r_y; ++j)
                 {
                     input[row + j] = j;
                 }
-                input[row + dim_r_y] = 0.0;
-                input[row + dim_r_y + 1] = 0.0;
+                // zero the padding of the row (2 * (n / 2 + 1) values in the last dimension)
+                for (std::size_t k = dim_r_y; k < std::size_t(2 * dim_c_y); ++k)
+                {
+                    input[row + k] = 0.0;
+                }
             }
         });
     // std::cout << "Node: " << rank + 1 << " / " << n_ranks << std::endl;

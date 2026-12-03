@@ -120,13 +120,16 @@ int main(int argc, char *argv[])
             {
                 for (std::size_t j = 0; j < dim_c_y; ++j)
                 {
-                    const std::size_t row = std::size_t(dim_r_z + 2) * i * dim_c_y + std::size_t(dim_r_z + 2) * j;
+                    const std::size_t row = std::size_t(2 * dim_c_z) * i * dim_c_y + std::size_t(2 * dim_c_z) * j;
                     for (std::size_t k = 0; k < dim_r_z; ++k)
                     {
                         input[row + k] = k;
                     }
-                    input[row + dim_r_z] = 0.0;
-                    input[row + dim_r_z + 1] = 0.0;
+                    // zero the padding of the row (2 * (n / 2 + 1) values in the last dimension)
+                    for (std::size_t k = dim_r_z; k < std::size_t(2 * dim_c_z); ++k)
+                    {
+                        input[row + k] = 0.0;
+                    }
                 }
             }
         });
