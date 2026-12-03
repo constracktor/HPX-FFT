@@ -270,6 +270,14 @@ add_distributed_test(
   --nz=6
   --call_twice=1)
 add_distributed_test(dist_twice_2d_L2 2 --mode=2d --nx=8 --ny=6 --call_twice=1)
+# set_transposed_output changed after initialize: the transform throws (the final-exchange buffers are only allocated
+# for the value at initialize)
+foreach(tr 0 1)
+  add_distributed_test(dist_late_setter_slab_L2_t${tr} 2 --mode=slab --nx=8 --ny=8 --nz=6 --transposed=${tr}
+                       --late_setter=1)
+  add_distributed_test(dist_late_setter_pencil_L4_t${tr} 4 --mode=pencil --nx=8 --ny=8 --nz=6 --transposed=${tr}
+                       --late_setter=1)
+endforeach()
 add_distributed_test(dist_twice_agas2d_L2 2 --mode=agas2d --nx=8 --ny=10
                      --call_twice=1)
 # several FFT objects in one process, one after the other and alive at the same

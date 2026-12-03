@@ -12,6 +12,7 @@
 #include "../../util/vector_3d.hpp"  // for hpxfft::util::vector_3d
 #include <hpx/future.hpp>
 #include <hpx/modules/collectives.hpp>
+#include <stdexcept>
 #include <hpx/timing/high_resolution_timer.hpp>  // for hpx::chrono::high_resolution_timer
 
 namespace hpxfft::fft3D::distributed
@@ -65,6 +66,17 @@ struct base
     // initialize + one transform per object: the transform moves the data and the communication buffers out of the
     // object, so a second call without a new initialize (or a call without any) throws std::logic_error
     void begin_transform(const char *name) { hpxfft::util::begin_transform(ready_, name); }
+
+    // the buffers of the final exchanges are only allocated for the value of set_transposed_output at initialize: a
+    // changed value makes the transform throw std::logic_error (before it touches anything)
+    void check_transposed_output_unchanged() const
+    {
+        if (transposed_out_ != transposed_out_at_initialize_)
+        {
+            throw std::logic_error("set_transposed_output must be called before initialize and not be changed "
+                                   "before the transform");
+        }
+    }
 
     // the getters of the local output block throw std::logic_error before a successful initialize
     void require_initialized(const char *name) const { hpxfft::util::require_initialized(initialized_, name); }
@@ -142,6 +154,7 @@ struct base
     // local output block are valid
     bool initialized_ = false;
     bool transposed_out_ = false;
+    bool transposed_out_at_initialize_ = false;
     // all_to_all (run flag all_to_all) is a direct exchange between the localities; the run flag all_to_all_routed
     // selects the reference implementation that routes the data through a root site
     bool routed_ = false;

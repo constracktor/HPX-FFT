@@ -44,6 +44,7 @@ void hpxfft::fft3D::distributed::loop::slab::initialize(
     // resize other data structures
     permuted_vec_ = std::move(vector_3d(n_x_local_, dim_c_z_, 2 * dim_c_y_, vector_3d::uninitialized));
     // the buffers of the exchange back to the original layout are only needed without transposed output
+    transposed_out_at_initialize_ = transposed_out_;
     values_prep_.resize(num_localities_);
     permuted_values_prep_.resize(num_localities_);
     for (std::size_t i = 0; i < num_localities_; ++i)
@@ -357,6 +358,7 @@ void hpxfft::fft3D::distributed::loop::slab::split_permuted_vec(const std::size_
 // 3D FFT algorithm
 hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::slab::fft_3d_r2c()
 {
+    check_transposed_output_unchanged();
     begin_transform("fft_3d_r2c");
     /////////////////////////////////////////////////////////////////
     // first dimension

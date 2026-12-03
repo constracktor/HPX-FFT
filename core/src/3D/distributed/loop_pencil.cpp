@@ -51,6 +51,7 @@ void hpxfft::fft3D::distributed::loop::pencil::initialize(
     permuted_vec_ = std::move(vector_3d(n_x_local_, n_z_local_, 2 * dim_c_y_, vector_3d::uninitialized));
     values_prep_.resize(localities_per_dir_);
     permuted_values_prep_.resize(localities_per_dir_);
+    transposed_out_at_initialize_ = transposed_out_;
     values_prep2_.resize(localities_per_dir_);
     permuted_values_prep2_.resize(localities_per_dir_);
     for (std::size_t i = 0; i < localities_per_dir_; ++i)
@@ -457,6 +458,7 @@ void hpxfft::fft3D::distributed::loop::pencil::split_permuted_vec(const std::siz
 // 3D FFT algorithm
 hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::pencil::fft_3d_r2c()
 {
+    check_transposed_output_unchanged();
     begin_transform("fft_3d_r2c");
     /////////////////////////////////////////////////////////////////
     // first dimension

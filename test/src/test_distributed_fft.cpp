@@ -50,6 +50,7 @@ struct params
     std::size_t nx, ny, nz;
     bool transposed, expect_throw, uneven_x;
     bool call_twice = false;  // transform a second time without initialize: must throw std::logic_error
+    bool late_setter = false;  // set_transposed_output changed after initialize: the transform must throw
     std::string expect_msg;   // with --expect_throw: text the error message must contain
     long size_arg = -1;       // size passed to initialize instead of nz / ny (-1: the true size)
 };
@@ -238,6 +239,36 @@ void run_3d(const params &p, bool pencil)
         return;
     }
     hpx::distributed::barrier(barrier_name("test_init")).wait();
+    // with --late_setter: the other setting after initialize makes the transform throw std::logic_error (a local check,
+    // before any communication) and the object stays usable once the setting is restored
+    second_call late;
+    if (p.late_setter)
+    {
+        auto set = [&](bool t)
+        {
+            if (pencil)
+            {
+                pen->set_transposed_output(t);
+            }
+            else
+            {
+                slab->set_transposed_output(t);
+            }
+        };
+        set(!p.transposed);
+        try
+        {
+            pencil ? pen->fft_3d_r2c() : slab->fft_3d_r2c();
+            late.ok = false;
+            late.what = " late_setter=accepted";
+        }
+        catch (const std::logic_error &e)
+        {
+            late.ok = std::string(e.what()).find("set_transposed_output") != std::string::npos;
+            late.what = std::string(" late_setter=") + (late.ok ? "rejected" : std::string("wrong_error: ") + e.what());
+        }
+        set(p.transposed);
+    }
     hpxfft::fft3D::distributed::vector_3d out = pencil ? pen->fft_3d_r2c() : slab->fft_3d_r2c();
     const second_call again = call_again(p, [&] { return pencil ? pen->fft_3d_r2c() : slab->fft_3d_r2c(); });
 
@@ -289,7 +320,7 @@ void run_3d(const params &p, bool pencil)
             [&](auto i, auto j, auto k) { return ref.at(k, y0_out + i, zo[pz] + j); },
             what);
     }
-    report(p, me, ok && again.ok, what + again.what);
+    report(p, me, ok && again.ok && late.ok, what + again.what + late.what);
 }
 
 // with --call_twice: the second transform (`second`, the other entry point for par / seq) must throw, and a new
@@ -1325,6 +1356,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
     p.expect_throw = vm["expect_throw"].as<bool>();
     p.uneven_x = vm["uneven_x"].as<bool>();
     p.call_twice = vm["call_twice"].as<bool>();
+    p.late_setter = vm["late_setter"].as<bool>();
     p.size_arg = vm["size_arg"].as<long>();
     p.expect_msg = vm["expect_msg"].as<std::string>();
     try
@@ -1394,7 +1426,7 @@ int main(int argc, char *argv[])
         "run", value<std::string>()->default_value("scatter"), "communication run flag")(
         "nx", value<std::size_t>()->default_value(8))("ny", value<std::size_t>()->default_value(8))(
         "nz", value<std::size_t>()->default_value(6))("transposed", value<bool>()->default_value(false))(
-        "expect_throw", value<bool>()->default_value(false))("call_twice", value<bool>()->default_value(false))(
+        "expect_throw", value<bool>()->default_value(false))("call_twice", value<bool>()->default_value(false))("late_setter", value<bool>()->default_value(false))(
         "uneven_x", value<bool>()->default_value(false))("size_arg", value<long>()->default_value(-1))(
         "expect_msg", value<std::string>()->default_value(""));
     hpx::init_params ip;
