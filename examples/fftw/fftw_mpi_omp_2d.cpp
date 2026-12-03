@@ -54,6 +54,11 @@ typedef std::chrono::duration<real> duration;
 
 int main(int argc, char *argv[])
 {
+    if (argc < 6)
+    {
+        std::cerr << "usage: " << argv[0] << " threads nx ny plan header [wisdom_file]" << std::endl;
+        return 1;
+    }
     // output directories of the runtime and plan files
     std::error_code dir_ec;
     std::filesystem::create_directories("runtimes", dir_ec);
