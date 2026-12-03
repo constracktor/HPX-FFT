@@ -39,7 +39,7 @@ int main(int argc, char *argv[])
     const std::uint32_t dim_c_x = std::stoi(argv[2]);  // N_X;
     const std::uint32_t dim_c_y = std::stoi(argv[3]);  // N_Y;
     const std::uint32_t dim_r_z = std::stoi(argv[4]);  // N_Z;
-    const std::uint32_t dim_c_z = dim_c_z / 2 + 1;
+    const std::uint32_t dim_c_z = dim_r_z / 2 + 1;
     // FFTW plans
     std::string plan_flag = argv[5];
     unsigned FFTW_PLAN_FLAG = FFTW_ESTIMATE;
