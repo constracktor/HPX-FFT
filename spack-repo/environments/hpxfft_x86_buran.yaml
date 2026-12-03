@@ -6,9 +6,19 @@ spack:
   specs:
   - hpxfft.hpx@2.0.0 cxxstd=20 malloc=system networking=all max_cpu_count=256 instrumentation=none %gcc@14.2.0
   - fftw@3.3.10 +mpi +openmp %gcc@14.2.0
-  - openmpi@5.0.5
+  # Open MPI over UCX: the default Open MPI build has no UCX or verbs and sends MPI traffic over IPoIB TCP (3-5x slower).
+  # The HPX MPI parcelport needs MPI_THREAD_MULTIPLE, which only a UCX built with +thread_multiple provides (the cluster's module UCX has none).
+  # UCX 1.17 does not compile against the system rdma-core 57, 1.18.1 does.
+  - openmpi@5.0.5 fabrics=ucx %gcc@14.2.0
+  - ucx@1.18.1 +thread_multiple +rc +dc +ud +verbs +mlx5_dv +cma %gcc@14.2.0
   # p3dfft_mpi_omp needs the ProcGrid/DataGrid API, which is not in the 3.0.0 release; the samples use implicit int and mismatched Fortran arguments, which GCC 14 rejects by default
   - p3dfft3@develop +fftw +mpi cflags="-Wno-error=implicit-int -Wno-error=implicit-function-declaration" fflags="-fallow-argument-mismatch" %gcc@14.2.0
+  packages:
+    rdma-core:
+      buildable: false
+      externals:
+      - spec: rdma-core@57.0
+        prefix: /usr
   view: true
   concretizer:
     unify: true
