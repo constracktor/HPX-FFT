@@ -134,16 +134,17 @@ int hpx_main(hpx::program_options::variables_map &vm)
 
         if (print_header)
         {
-            runtime_file << "n_threads;n_x;n_y;plan;comm_flag;total;initialization;" << "fft_2d_total;" << "first_fftw;"
+            runtime_file << "n_threads;n_x;n_y;plan;comm_flag;transposed_out;total;initialization;" << "fft_2d_total;"
+                         << "first_fftw;"
                          << "first_split;" << "first_comm;" << "first_trans;" << "second_fftw;" << "second_split;"
                          << "second_comm;" << "second_trans;\n";
         }
         runtime_file << hpx::get_os_thread_count() << ";" << dim_c_x << ";" << dim_r_y << ";" << plan_flag << ";"
-                     << run_flag << ";" << total << ";" << init << ";" << fft_computer.get_measurement("total") << ";"
-                     << fft_computer.get_measurement("first_fftw") << ";" << fft_computer.get_measurement("first_split")
-                     << ";" << fft_computer.get_measurement("first_comm") << ";"
-                     << fft_computer.get_measurement("first_trans") << ";"
-                     << fft_computer.get_measurement("second_fftw") << ";"
+                     << run_flag << ";" << transposed_out << ";" << total << ";" << init << ";"
+                     << fft_computer.get_measurement("total") << ";" << fft_computer.get_measurement("first_fftw")
+                     << ";" << fft_computer.get_measurement("first_split") << ";"
+                     << fft_computer.get_measurement("first_comm") << ";" << fft_computer.get_measurement("first_trans")
+                     << ";" << fft_computer.get_measurement("second_fftw") << ";"
                      << fft_computer.get_measurement("second_split") << ";"
                      << fft_computer.get_measurement("second_comm") << ";"
                      << fft_computer.get_measurement("second_trans") << ";\n";
