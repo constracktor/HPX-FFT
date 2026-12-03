@@ -28,6 +28,12 @@ and externals, and adds the HPX recipe in `spack-repo/spack_repo/hpxfft` that is
 - For FFTW we recommend `spack install fftw@3.3.10 +mpi +openmp`
 - For P3DFFT++ we recommend `spack install p3dfft3@develop +fftw +mpi`
 
+The MPI parcelport needs `MPI_THREAD_MULTIPLE`. On InfiniBand machines a default Open MPI build (no UCX, no verbs) sends
+its traffic over IPoIB TCP, which is 3 to 5 times slower than the native InfiniBand path on buran. Use an Open MPI built
+with UCX and a UCX with thread support: `spack install hpxfft.hpx@2.0.0 networking=mpi ^openmpi fabrics=ucx ^ucx +thread_multiple`.
+The UCX modules of a cluster usually lack thread support (`ucx_info -b` shows `ENABLE_MT 0`), then UCX is not selected and
+the MPI parcelport cannot run over InfiniBand. The `hpxfft_x86_buran` environment contains this configuration.
+
 The distributed tests need the TCP parcelport (`tcp`, `all` or a combination with `tcp`), because the test launcher
 starts the localities over TCP. With an MPI-only HPX every multi-locality test aborts with
 "Could not find usable bootstrap parcelport".
