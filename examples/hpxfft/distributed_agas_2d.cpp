@@ -40,7 +40,8 @@ int hpx_main(hpx::program_options::variables_map &vm)
                       << dim_c_x << ", ny = " << dim_r_y << ", ny / 2 + 1 = " << dim_c_y << ", " << num_localities
                       << " localities), ending program" << std::endl;
         }
-        return hpx::finalize();
+        hpx::finalize();
+        return 1;
     }
 
     ////////////////////////////////////////////////////////////////

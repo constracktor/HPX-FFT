@@ -43,7 +43,8 @@ int hpx_main(hpx::program_options::variables_map &vm)
                       << " given) and nx (" << dim_c_x << ") and ny (" << dim_c_y << ") divisible by P, ending program"
                       << std::endl;
         }
-        return hpx::finalize();
+        hpx::finalize();
+        return 1;
     }
 
     ////////////////////////////////////////////////////////////////

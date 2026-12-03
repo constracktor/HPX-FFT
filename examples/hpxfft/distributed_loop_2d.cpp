@@ -38,7 +38,8 @@ int hpx_main(hpx::program_options::variables_map &vm)
             std::cout << "nx (" << dim_c_x << ") must be divisible by the number of localities (" << num_localities
                       << "), ending program" << std::endl;
         }
-        return hpx::finalize();
+        hpx::finalize();
+        return 1;
     }
 
     ////////////////////////////////////////////////////////////////
