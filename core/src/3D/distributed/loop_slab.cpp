@@ -230,7 +230,8 @@ constexpr std::size_t TILE = 16;
 }  // namespace
 
 // permute data for FFT in y-direction (only local data)
-void hpxfft::fft3D::distributed::loop::slab::permute_distributed_x_z_y(const std::size_t slice_x, const std::size_t i)
+void hpxfft::fft3D::distributed::loop::slab::permute_distributed_x_z_y(const std::size_t slice_x,
+                                                                       const std::size_t /*i*/)
 {
     const std::size_t n_y = values_vec_.n_y();
     const std::size_t n_z = values_vec_.n_z();
@@ -324,7 +325,7 @@ void hpxfft::fft3D::distributed::loop::slab::permute_distributed_z_x_y(const std
     }
 }
 
-void hpxfft::fft3D::distributed::loop::slab::split_vec(const std::size_t x, const std::size_t dummy)
+void hpxfft::fft3D::distributed::loop::slab::split_vec(const std::size_t x)
 {
     const std::size_t part = values_vec_.n_z() / num_localities_;
     for (std::size_t j = 0; j < num_localities_; j++)
@@ -337,7 +338,7 @@ void hpxfft::fft3D::distributed::loop::slab::split_vec(const std::size_t x, cons
     }
 }
 
-void hpxfft::fft3D::distributed::loop::slab::split_permuted_vec(const std::size_t x, const std::size_t dummy)
+void hpxfft::fft3D::distributed::loop::slab::split_permuted_vec(const std::size_t x)
 {
     for (std::size_t j = 0; j < num_localities_; j++)
     {
@@ -398,7 +399,7 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::slab::ff
             }
             // rearrange the slice for the communication step (split along the third dimension, y) while it is still
             // in cache (fused with the FFTs)
-            split_permuted_vec(i, 0);
+            split_permuted_vec(i);
         });
     // the split is part of the FFT task: first_split is 0
     auto start_first_split = t_.now();
@@ -481,7 +482,7 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::slab::ff
             {
                 // rearrange the slice for the final communication step while it is still in cache (fused with the
                 // FFTs)
-                split_vec(i, 0);
+                split_vec(i);
             }
         });
     // the split is part of the FFT task: second_split is 0

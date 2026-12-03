@@ -29,11 +29,11 @@ struct slab : public base
     // permute
     void permute_distributed_x_z_y(const std::size_t slice_x, const std::size_t i) override;
     void permute_distributed_z_y_x(const std::size_t slice_y, const std::size_t i) override;
-    void permute_distributed_z_x_y(const std::size_t slice_x, const std::size_t i) override;
+    void permute_distributed_z_x_y(const std::size_t slice_x, const std::size_t i);
 
     // split data for communication
-    void split_vec(const std::size_t i, const std::size_t j);
-    void split_permuted_vec(const std::size_t i, const std::size_t j);
+    void split_vec(const std::size_t i);
+    void split_permuted_vec(const std::size_t i);
 
     // scatter communication
     void communicate_scatter_vec(const std::size_t i);
@@ -112,7 +112,6 @@ struct pencil : public base
     // permute (only local data)
     void permute_distributed_x_z_y(const std::size_t slice_x, const std::size_t i) override;
     void permute_distributed_z_y_x(const std::size_t slice_y, const std::size_t i) override;
-    void permute_distributed_z_x_y(const std::size_t slice_x, const std::size_t i) override;
 
     // split data for communication
     void split_vec(const std::size_t i, const std::size_t j);

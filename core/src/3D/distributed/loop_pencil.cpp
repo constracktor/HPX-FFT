@@ -394,24 +394,6 @@ void hpxfft::fft3D::distributed::loop::pencil::permute_distributed_z_y_x(const s
     }
 }
 
-void hpxfft::fft3D::distributed::loop::pencil::permute_distributed_z_x_y(const std::size_t slice_x, const std::size_t i)
-{
-    // Currently not used due to communication setup
-    /*
-    const std::size_t part = permuted_vec_.n_y()/localities_per_dir_;
-    const std::size_t offset = part * i;
-    for(std::size_t index_z = 0; index_z < permuted_vec_.n_x(); index_z++)
-    {
-        for(std::size_t index_y = 0; index_y < permuted_vec_.n_z()/2; index_y++)
-        {
-            permuted_vec_(index_z,offset + slice_x, 2 * index_y) = communication_vec_[i](slice_x, index_y, 2 * index_z);
-            permuted_vec_(index_z,offset + slice_x, 2 * index_y + 1) = communication_vec_[i](slice_x, index_y, 2 *
-    index_z + 1);
-        }
-    }
-    */
-}
-
 void hpxfft::fft3D::distributed::loop::pencil::split_vec(const std::size_t x, const std::size_t dummy)
 {
     if (dummy == 1)

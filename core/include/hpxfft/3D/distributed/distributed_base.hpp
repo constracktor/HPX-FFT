@@ -59,7 +59,6 @@ struct base
     // premute (only local data)
     virtual void permute_distributed_x_z_y(const std::size_t slice_x, const std::size_t i) = 0;
     virtual void permute_distributed_z_y_x(const std::size_t slice_y, const std::size_t i) = 0;
-    virtual void permute_distributed_z_x_y(const std::size_t slice_x, const std::size_t i) = 0;
 
   protected:
     // initialize + one transform per object: the transform moves the data and the communication buffers out of the
