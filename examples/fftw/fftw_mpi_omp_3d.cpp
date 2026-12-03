@@ -132,8 +132,6 @@ int main(int argc, char *argv[])
                 }
             }
         });
-    // std::cout << "Node: " << rank + 1 << " / " << n_ranks << std::endl;
-    // print_real(input, local_n0, dim_r_y, 0);
 
     ////////////////////////////////////////////////////////////////
     // Computation
@@ -143,8 +141,6 @@ int main(int argc, char *argv[])
     MPI_Barrier(comm);
     auto stop_fftw_r2c = t.now();
     runtimes["total_fftw_r2c"] = duration(stop_fftw_r2c - start_fftw_r2c).count();
-    // std::cout << "Node: " << rank + 1 << " / " << n_ranks << std::endl;
-    // print_complex(input, local_n0, dim_r_y);
 
     ////////////////////////////////////////////////////////////////
     // Postprocessing
