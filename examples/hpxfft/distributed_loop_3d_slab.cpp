@@ -113,7 +113,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
             "\nLocality {15} -  {1} slab decomposition:\n"
             "Total runtime : {2}\n"
             "Initialization: {3}\n"
-            "FFT 2D runtime: {4}\n"
+            "FFT 3D runtime: {4}\n"
             "FFTW r2c z    : {5}\n"
             "First permute : {6}\n"
             "FFTW c2c y    : {7}\n"
@@ -123,7 +123,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
             "FFTW c2c x    : {11}\n"
             "Second split  : {12}\n"
             "Second comm   : {13}\n"
-            "Third permite : {14}\n";
+            "Third permute: {14}\n";
         hpx::util::format_to(
             std::cout,
             msg,

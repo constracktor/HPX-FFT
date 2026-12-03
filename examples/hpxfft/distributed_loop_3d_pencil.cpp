@@ -117,7 +117,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
             "\nLocality {20} -  {1} pencil decomposition:\n"
             "Total runtime : {2}\n"
             "Initialization: {3}\n"
-            "FFT 2D runtime: {4}\n"
+            "FFT 3D runtime: {4}\n"
             "FFTW r2c z    : {5}\n"
             "First split   : {6}\n"
             "First comm    : {7}\n"
