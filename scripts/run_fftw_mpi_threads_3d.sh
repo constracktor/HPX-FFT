@@ -7,5 +7,4 @@
 #SBATCH --tasks-per-node=2
 #SBATCH --cpus-per-task=4
 
-module load openmpi
 srun --mpi=pmix ./examples/fftw/build/fftw_mpi_threads_3d 4 256 256 256 estimate 1
