@@ -488,18 +488,11 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::pencil::
                 // fft for z direction
                 fft_1d_r2c_inplace(i, j);
             }
-        });
-    // first split
-    auto start_first_split = t_.now();
-    hpx::experimental::for_loop(
-        hpx::execution::par,
-        0,
-        values_vec_.n_x(),
-        [&](auto i)
-        {
-            // rearrange for communication step
+            // rearrange the slice for the communication step while it is still in cache (fused with the FFTs)
             split_vec(i, 1);
         });
+    // the split is part of the FFT task: first_split is 0
+    auto start_first_split = t_.now();
     // communication to get original data layout
     auto start_first_comm = t_.now();
     if (COMM_FLAG_ == "scatter")
@@ -566,18 +559,12 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::pencil::
                 // fft for y direction
                 fft_1d_c2c_y_inplace(i, j);
             }
-        });
-    auto start_second_split = t_.now();
-    // splitting along the third dimesion (y)
-    hpx::experimental::for_loop(
-        hpx::execution::par,
-        0,
-        n_x_local_,
-        [&](auto i)
-        {
-            // rearrange for communication step
+            // rearrange the slice for the communication step (split along the third dimension, y) while it is
+            // still in cache (fused with the FFTs)
             split_permuted_vec(i, 1);
         });
+    // the split is part of the FFT task: second_split is 0
+    auto start_second_split = t_.now();
     // communication for FFT in third dimension
     auto start_second_comm = t_.now();
     if (COMM_FLAG_ == "scatter")
@@ -650,7 +637,13 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::pencil::
                 // 1D FFT c2c in x-direction
                 fft_1d_c2c_x_inplace(i, j);
             }
+            if (!transposed_out_)
+            {
+                // rearrange the slice for the communication step while it is still in cache (fused with the FFTs)
+                split_vec(i, 2);
+            }
         });
+    // the split is part of the FFT task: third_split is 0
     auto start_third_split = t_.now();
     if (transposed_out_)
     {
@@ -674,15 +667,6 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::pencil::
         measurements_["fourth_permute"] = 0.0;
         return std::move(values_vec_);
     }
-    hpx::experimental::for_loop(
-        hpx::execution::par,
-        0,
-        values_vec_.n_x(),
-        [&](auto i)
-        {
-            // rearrange for communication step
-            split_vec(i, 2);
-        });
     // communication to get original data layout
     auto start_third_comm = t_.now();
     if (COMM_FLAG_ == "scatter")
