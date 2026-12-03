@@ -55,5 +55,3 @@ rm -rf $BUILD_DIR && mkdir $BUILD_DIR && cd $BUILD_DIR
 $CMAKE_COMMAND .. -DCMAKE_BUILD_TYPE=Release
 make -j
 
-mkdir -p $BUILD_DIR/result/runtimes
-mkdir -p $BUILD_DIR/result/plans
