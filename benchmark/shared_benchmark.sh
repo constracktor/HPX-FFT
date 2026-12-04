@@ -1,4 +1,4 @@
-##!/usr/bin/bash
+#!/usr/bin/bash
 # Benchmark script for shared memory 
 # $1: FFTW planning flag (estimate/measure)
 ################################################################################
