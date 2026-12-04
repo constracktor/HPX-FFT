@@ -15,43 +15,6 @@ typedef double real;
 typedef std::vector<real, first_touch::default_init_allocator<real>> vector;
 typedef std::chrono::duration<real> duration;
 
-// debug helper
-// void print_real(const std::vector<real>& input,
-//                 int dim_x,
-//                 int dim_y,
-//                 int scaling = 0)
-// {
-//     real factor = 1.0;
-//     if (scaling > 0)
-//     {
-//         factor = factor / (scaling * dim_x * dim_y);
-//     }
-//     for(int i=0; i<dim_x; ++i)
-//     {
-//         for(int j=0; j<dim_y + 2; ++j)
-//         {
-//             std::cout << input[(dim_y+2)*i + j] * factor << " ";
-//         }
-//         std::cout << std::endl;
-//     }
-//     std::cout << std::endl;
-// }
-
-// void print_complex(const std::vector<real>& input,
-//                    int dim_x,
-//                    int dim_y)
-// {
-//     for(int i=0; i<dim_x; ++i)
-//     {
-//         for(int j=0; j<dim_y + 2; j=j+2)
-//         {
-//             std::cout << "(" << input[(dim_y+2)*i + j] << " " << input[(dim_y+2)*i + j +1]  << ")";
-//         }
-//         std::cout << std::endl;
-//     }
-//     std::cout << std::endl;
-// }
-
 int main(int argc, char *argv[])
 {
     if (argc < 6)
@@ -168,8 +131,6 @@ int main(int argc, char *argv[])
                 }
             }
         });
-    // std::cout << "Node: " << rank + 1 << " / " << n_ranks << std::endl;
-    // print_real(input, local_n0, dim_r_y, 0);
 
     ////////////////////////////////////////////////////////////////
     // Computation
@@ -179,8 +140,6 @@ int main(int argc, char *argv[])
     MPI_Barrier(comm);
     auto stop_fftw_r2c = t.now();
     runtimes["total_fftw_r2c"] = duration(stop_fftw_r2c - start_fftw_r2c).count();
-    // std::cout << "Node: " << rank + 1 << " / " << n_ranks << std::endl;
-    // print_complex(input, local_n0, dim_r_y);
 
     ////////////////////////////////////////////////////////////////
     // Postprocessing
