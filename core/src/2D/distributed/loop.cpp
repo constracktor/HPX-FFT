@@ -4,6 +4,7 @@
 #include "../../../include/hpxfft/util/comm_flag.hpp"
 #include "../../../include/hpxfft/util/real_length.hpp"
 #include "../../../include/hpxfft/util/transform_guard.hpp"
+#include "../../../include/hpxfft/util/transpose.hpp"
 #include <algorithm>
 #include <hpx/hpx_init.hpp>
 #include <hpx/parallel/algorithms/for_loop.hpp>
@@ -24,21 +25,19 @@ void hpxfft::fft2D::distributed::loop::fft_1d_c2c_inplace(const std::size_t i)
 void hpxfft::fft2D::distributed::loop::split_vec(const std::size_t i)
 {
     for (std::size_t j = 0; j < num_localities_; ++j)
-    {  // std::move same performance
+    {
         const std::size_t part = 2 * (y_offsets_[j + 1] - y_offsets_[j]);
-        std::copy(values_vec_.row(i) + 2 * y_offsets_[j],
-                  values_vec_.row(i) + 2 * y_offsets_[j] + part,
-                  values_prep_[j].begin() + i * part);
+        std::copy_n(values_vec_.row(i) + 2 * y_offsets_[j], part, values_prep_[j].begin() + i * part);
     }
 }
 
 void hpxfft::fft2D::distributed::loop::split_trans_vec(const std::size_t i)
 {
     for (std::size_t j = 0; j < num_localities_; ++j)
-    {  // std::move same performance
-        std::copy(trans_values_vec_.row(i) + j * dim_c_x_part_,
-                  trans_values_vec_.row(i) + (j + 1) * dim_c_x_part_,
-                  trans_values_prep_[j].begin() + i * dim_c_x_part_);
+    {
+        std::copy_n(trans_values_vec_.row(i) + j * dim_c_x_part_,
+                    dim_c_x_part_,
+                    trans_values_prep_[j].begin() + i * dim_c_x_part_);
     }
 }
 
@@ -114,69 +113,41 @@ void hpxfft::fft2D::distributed::loop::communicate_all_to_all_trans_vec()
     communication_vec_ = all_to_all_exchange(std::move(trans_values_prep_), 2).get();
 }
 
-namespace
-{
-// Tile edge (in complex numbers) of the blocked transposes below: a tile of 16 x 16 complex numbers stays in L1 cache,
-// so neither the strided reads nor the strided writes of a transpose thrash the cache.
-constexpr std::size_t TILE = 16;
-}  // namespace
-
-// transpose after communication: processes the TILE rows k = tile * TILE ... of the output
+// transpose after communication: processes the transpose_tile rows k = tile * transpose_tile ... of the output
 void hpxfft::fft2D::distributed::loop::transpose_y_to_x(const std::size_t tile, const std::size_t i)
 {
     const std::size_t factor_in = dim_c_y_part_;
     const std::size_t dim_input = communication_vec_[i].size() / factor_in;
     // the rows (x) of locality i form the block starting at x = i * dim_input
     const std::size_t x_offset = i * dim_input;
-    const real *src = communication_vec_[i].data();
-    const std::size_t k_begin = tile * TILE;
-    const std::size_t k_end = std::min(k_begin + TILE, n_y_local_);
-
-    for (std::size_t j_begin = 0; j_begin < dim_input; j_begin += TILE)
-    {
-        const std::size_t j_end = std::min(j_begin + TILE, dim_input);
-        for (std::size_t k = k_begin; k < k_end; ++k)
-        {
-            real *dst = trans_values_vec_.row(k);
-            for (std::size_t j = j_begin; j < j_end; ++j)
-            {
-                const std::size_t index_in = factor_in * j + 2 * k;
-                const std::size_t index_out = 2 * (x_offset + j);
-                dst[index_out] = src[index_in];
-                dst[index_out + 1] = src[index_in + 1];
-            }
-        }
-    }
+    const std::size_t k_begin = tile * hpxfft::util::transpose_tile;
+    const std::size_t k_end = std::min(k_begin + hpxfft::util::transpose_tile, n_y_local_);
+    hpxfft::util::transpose_complex(
+        communication_vec_[i].data() + 2 * k_begin,
+        factor_in,
+        trans_values_vec_.row(k_begin) + 2 * x_offset,
+        trans_values_vec_.n_col(),
+        dim_input,
+        k_end - k_begin);
 }
 
-// processes the TILE rows j = tile * TILE ... of the input blocks
+// processes the transpose_tile rows j = tile * transpose_tile ... of the input blocks
 void hpxfft::fft2D::distributed::loop::transpose_x_to_y(const std::size_t tile, const std::size_t i)
 {
     const std::size_t factor_in = dim_c_x_part_;
     // the rows (y) of locality i form the block starting at y_offsets_[i]; the rows (x) of the received block are the
     // local rows of this locality
-    const std::size_t dim_input = n_x_local_;
     const std::size_t y_offset = y_offsets_[i];
     const std::size_t n_y_source = y_offsets_[i + 1] - y_offsets_[i];
-    const real *src = communication_vec_[i].data();
-    const std::size_t j_begin = tile * TILE;
-    const std::size_t j_end = std::min(j_begin + TILE, n_y_source);
-
-    for (std::size_t k_begin = 0; k_begin < dim_input; k_begin += TILE)
-    {
-        const std::size_t k_end = std::min(k_begin + TILE, dim_input);
-        for (std::size_t k = k_begin; k < k_end; ++k)
-        {
-            real *dst = values_vec_.row(k);
-            for (std::size_t j = j_begin; j < j_end; ++j)
-            {
-                const std::size_t index_in = factor_in * j + 2 * k;
-                const std::size_t index_out = 2 * (y_offset + j);
-                dst[index_out] = src[index_in];
-                dst[index_out + 1] = src[index_in + 1];
-            }
-        }
-    }
+    const std::size_t j_begin = tile * hpxfft::util::transpose_tile;
+    const std::size_t j_end = std::min(j_begin + hpxfft::util::transpose_tile, n_y_source);
+    hpxfft::util::transpose_complex(
+        communication_vec_[i].data() + factor_in * j_begin,
+        factor_in,
+        values_vec_.row(0) + 2 * (y_offset + j_begin),
+        values_vec_.n_col(),
+        j_end - j_begin,
+        n_x_local_);
 }
 
 // 2D FFT algorithm
@@ -235,7 +206,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::loop::fft_2d_r
             hpx::experimental::for_loop(
                 hpx::execution::par,
                 0,
-                (n_y_local_ + TILE - 1) / TILE,
+                hpxfft::util::transpose_tiles(n_y_local_),
                 [&](auto k)
                 {
                     // blocked transpose from y-direction to x-direction
@@ -306,7 +277,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::loop::fft_2d_r
             hpx::experimental::for_loop(
                 hpx::execution::par,
                 0,
-                (y_offsets_[i + 1] - y_offsets_[i] + TILE - 1) / TILE,
+                hpxfft::util::transpose_tiles(y_offsets_[i + 1] - y_offsets_[i]),
                 [&](auto j)
                 {
                     // blocked transpose from x-direction to y-direction
