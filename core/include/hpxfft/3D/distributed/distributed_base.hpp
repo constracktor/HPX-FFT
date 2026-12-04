@@ -12,8 +12,8 @@
 #include "../../util/vector_3d.hpp"  // for hpxfft::util::vector_3d
 #include <hpx/future.hpp>
 #include <hpx/modules/collectives.hpp>
-#include <stdexcept>
 #include <hpx/timing/high_resolution_timer.hpp>  // for hpx::chrono::high_resolution_timer
+#include <stdexcept>
 
 namespace hpxfft::fft3D::distributed
 {
