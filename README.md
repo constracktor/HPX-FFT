@@ -242,7 +242,7 @@ srun --mpi=pmix -N 2  -n 4 p3dfft_mpi_omp    4    512 512 512   2     1
 
 Compile the examples first and run the scripts from the repository root, e.g.
 `./benchmark/shared_3D_benchmark.sh measure`. They pick the cluster by hostname (rostam1 with the buran partition, or
-`BENCH_TARGET=nasrin` for the 128 core node nasrin0) and exit elsewhere. The shared scripts submit `sbatch` jobs that are not pinned to a node (on buran they skip buran01), the
+`BENCH_TARGET=nasrin` for the 128 core node nasrin0) and exit elsewhere. The shared scripts submit `sbatch` jobs that are not pinned to a node, the
 distributed and message scripts call `srun` for every run. The jobs use the scripts in `benchmark/sbatch_scripts/`
 and write the runtimes to `<shared|distributed|message>_benchmark_on_<partition>/`.
 

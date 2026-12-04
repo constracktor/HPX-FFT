@@ -31,14 +31,10 @@ HOSTNAME=$(hostname -s)
 if [[ "$BENCH_TARGET" == "nasrin" ]]; then
     PARTITION=cuda-A100-amd
     THREAD_POW=7
-    # nasrin0 is the only node of the partition
-    EXCLUDE=""
     module load gcc/14.2.0
 elif [[ "$HOSTNAME" == "rostam1" ]]; then
     PARTITION=buran
     THREAD_POW=5
-    # no node is pinned; buran01 has a broken NUMA layout and is left out
-    EXCLUDE="-x buran01"
     module load gcc/14.2.0
 else
     echo "Hostname is $HOSTNAME — no action taken."
@@ -77,7 +73,7 @@ RUN_SCRIPT="$SCRIPT_DIR/run_hpxfft_strong_shared.sh"
 for EXE in "${HPXFFT_EXECUTABLES[@]}"; do
   echo "Submitting job for executable: $EXE"
 
-  sbatch -p $PARTITION $EXCLUDE -N 1 -n 1 -c $THREADS \
+  sbatch -p $PARTITION -N 1 -n 1 -c $THREADS \
     $RUN_SCRIPT \
     $EXE $FFTW_PLAN $START_THREAD_POW $THREAD_POW $BASE_SIZE $LOOP
 done
@@ -88,7 +84,7 @@ RUN_SCRIPT="$SCRIPT_DIR/run_fftw_strong_shared.sh"
 for EXE in "${FFTW_EXECUTABLES[@]}"; do
   echo "Submitting job for executable: $EXE"
 
-  sbatch -p $PARTITION $EXCLUDE -N 1 -n 1 -c $THREADS \
+  sbatch -p $PARTITION -N 1 -n 1 -c $THREADS \
     $RUN_SCRIPT \
     $EXE $FFTW_PLAN $START_THREAD_POW $THREAD_POW $BASE_SIZE $LOOP
 done
@@ -110,7 +106,7 @@ RUN_SCRIPT="$SCRIPT_DIR/run_hpxfft_weak_shared.sh"
 for EXE in "${HPXFFT_EXECUTABLES[@]}"; do
   echo "Submitting job for executable: $EXE"
 
-  sbatch -p $PARTITION $EXCLUDE -N 1 -n 1 -c $THREADS \
+  sbatch -p $PARTITION -N 1 -n 1 -c $THREADS \
     $RUN_SCRIPT \
     $EXE $FFTW_PLAN $START_THREAD_POW $THREAD_POW $BASE_SIZE $LOOP
 done
@@ -121,7 +117,7 @@ RUN_SCRIPT="$SCRIPT_DIR/run_fftw_weak_shared.sh"
 for EXE in "${FFTW_EXECUTABLES[@]}"; do
   echo "Submitting job for executable: $EXE"
 
-  sbatch -p $PARTITION $EXCLUDE -N 1 -n 1 -c $THREADS \
+  sbatch -p $PARTITION -N 1 -n 1 -c $THREADS \
     $RUN_SCRIPT \
     $EXE $FFTW_PLAN $START_THREAD_POW $THREAD_POW $BASE_SIZE $LOOP
 done
@@ -142,7 +138,7 @@ RUN_SCRIPT="$SCRIPT_DIR/run_hpxfft_size_shared.sh"
 for EXE in "${HPXFFT_EXECUTABLES[@]}"; do
   echo "Submitting job for executable: $EXE"
  
-  sbatch -p $PARTITION $EXCLUDE -N 1 -n 1 -c $THREADS \
+  sbatch -p $PARTITION -N 1 -n 1 -c $THREADS \
     $RUN_SCRIPT \
     $EXE $FFTW_PLAN $THREADS $START_SIZE_POW $STOP_SIZE_POW $LOOP
 done
@@ -153,7 +149,7 @@ RUN_SCRIPT="$SCRIPT_DIR/run_fftw_size_shared.sh"
 for EXE in "${FFTW_EXECUTABLES[@]}"; do
   echo "Submitting job for executable: $EXE"
  
-  sbatch -p $PARTITION $EXCLUDE -N 1 -n 1 -c $THREADS \
+  sbatch -p $PARTITION -N 1 -n 1 -c $THREADS \
     $RUN_SCRIPT \
     $EXE $FFTW_PLAN $THREADS $START_SIZE_POW $STOP_SIZE_POW $LOOP
 done
