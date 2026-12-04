@@ -5,7 +5,7 @@
 #include "../../core/include/hpxfft/util/transpose.hpp"
 #include "../../core/include/hpxfft/util/vector_2d.hpp"
 #include "../../core/include/hpxfft/util/vector_3d.hpp"
-#include "reference_dft.hpp"
+#include "../common/reference_dft.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <cmath>

@@ -108,7 +108,7 @@ jobs:
       run: |
         ctest --output-on-failure --no-tests=ignore -j 2 -E '^dist_'
 
-    # HPX ignores HPX_LOCALITIES: the dist_ tests start their own localities (test/run_localities.sh)
+    # HPX ignores HPX_LOCALITIES: the dist_ tests start their own localities (test/distributed/localities/run_localities.sh)
     - name: Test distributed
       if: matrix.variant != 'sanitize'
       working-directory: test/build

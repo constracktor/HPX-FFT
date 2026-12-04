@@ -1,6 +1,6 @@
 #include "../../core/include/hpxfft/3D/shared/loop.hpp"
 #include "../../core/include/hpxfft/util/print_vector_3d.hpp"
-#include "reference_dft.hpp"
+#include "../common/reference_dft.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <hpx/hpx_init.hpp>

@@ -1,6 +1,6 @@
 #include "../../core/include/hpxfft/3D/shared/naive.hpp"
 #include "../../core/include/hpxfft/util/print_vector_3d.hpp"
-#include "check_shared.hpp"
+#include "../common/check_shared.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <hpx/hpx_init.hpp>
