@@ -168,7 +168,9 @@ examples on buran.
 Planning with `measure`, `patient` or `exhaustive` can take long. FFTW wisdom stores what the planner learned, so a
 later run with the same sizes and flags plans almost instantly and picks the same algorithms.
 All HPX-FFT examples accept `--wisdom_file=<path>`: the file is imported (if it exists) before the first plan and
-written after the run. Without the option nothing changes.
+written after the run. Without the option nothing changes. Wisdom depends on the CPU, the FFTW version and the number
+of threads, so keep the files machine-local: `*.wis` and `wisdom/` are git-ignored and no wisdom file is part of the
+repository.
 ```
 ./hpxfft_shared_loop_3d --nx=256 --ny=256 --nz=256 --plan=patient --wisdom_file=wisdom/loop_3d.wis
 ```

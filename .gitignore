@@ -7,6 +7,9 @@ build*
 install*/
 plans
 runtimes
+# FFTW wisdom is specific to a machine and stays local
+*.wis
+wisdom/
 # result directories of the benchmark/*_benchmark.sh scripts (run from the repository root)
 /shared_benchmark_on_*/
 /distributed_benchmark_on_*/
