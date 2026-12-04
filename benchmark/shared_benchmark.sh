@@ -37,14 +37,6 @@ elif [[ "$HOSTNAME" == "rostam1" ]]; then
     THREAD_POW=5
     NODE=buran01
     module load gcc/14.2.0
-elif [[ "$HOSTNAME" == "login1" ]]; then
-    PARTITION=short
-    THREAD_POW=5
-    NODE=fj001
-elif [[ "$HOSTNAME" == "ipvsmisc" ]]; then
-    PARTITION=epyc
-    THREAD_POW=7
-    NODE=ipvs-epyc1
 else
     echo "Hostname is $HOSTNAME — no action taken."
     exit 1
