@@ -35,20 +35,18 @@ void hpxfft::fft2D::distributed::agas_server::fft_1d_c2c_inplace(const std::size
 void hpxfft::fft2D::distributed::agas_server::split_vec(const std::size_t i)
 {
     for (std::size_t j = 0; j < num_localities_; ++j)
-    {  // std::move same performance
-        std::copy(values_vec_.row(i) + j * dim_c_y_part_,
-                  values_vec_.row(i) + (j + 1) * dim_c_y_part_,
-                  values_prep_[j].begin() + i * dim_c_y_part_);
+    {
+        std::copy_n(values_vec_.row(i) + j * dim_c_y_part_, dim_c_y_part_, values_prep_[j].begin() + i * dim_c_y_part_);
     }
 }
 
 void hpxfft::fft2D::distributed::agas_server::split_trans_vec(const std::size_t i)
 {
     for (std::size_t j = 0; j < num_localities_; ++j)
-    {  // std::move same performance
-        std::copy(trans_values_vec_.row(i) + j * dim_c_x_part_,
-                  trans_values_vec_.row(i) + (j + 1) * dim_c_x_part_,
-                  trans_values_prep_[j].begin() + i * dim_c_x_part_);
+    {
+        std::copy_n(trans_values_vec_.row(i) + j * dim_c_x_part_,
+                    dim_c_x_part_,
+                    trans_values_prep_[j].begin() + i * dim_c_x_part_);
     }
 }
 
