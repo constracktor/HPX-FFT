@@ -1,10 +1,12 @@
-#include "../../core/include/hpxfft/3D/shared/loop.hpp"
+#include "../../core/include/hpxfft/3D/shared/sync.hpp"
 #include "../../core/include/hpxfft/util/print_vector_3d.hpp"
+#include "../common/check_shared.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <hpx/hpx_init.hpp>
+#include <stdexcept>
 
-using hpxfft::fft3D::shared::loop;
+using hpxfft::fft3D::shared::sync;
 using real = double;
 
 int entrypoint_test1(int argc, char *argv[])
@@ -38,28 +40,35 @@ int entrypoint_test1(int argc, char *argv[])
     expected_output(0, 0, 4) = -30.0;
 
     // Computation
-    /*
-    hpxfft::fft2D::shared::loop fft1;
-    unsigned plan_flag = FFTW_ESTIMATE;
-    fft1.initialize(std::move(values_vec), plan_flag);
-    hpxfft::fft2D::shared::vector_2d out1 = fft1.fft_2d_r2c_seq();
-    auto total = fft1.get_measurement(std::string("total"));
-    REQUIRE(total >= 0.0);
-    REQUIRE(out1 == expected_output);
-    */
-    hpxfft::fft3D::shared::loop fft2;
+    hpxfft::fft3D::shared::sync fft;
     std::string plan_flag = "estimate";
-    fft2.initialize(std::move(values_vec), plan_flag);
-    hpxfft::fft3D::shared::vector_3d out2 = fft2.fft_3d_r2c_par();
-    auto total = fft2.get_measurement(std::string("total"));
-    auto flops = fft2.get_measurement(std::string("plan_flops"));
+    fft.initialize(std::move(values_vec), plan_flag);
+    hpxfft::fft3D::shared::vector_3d out = fft.fft_3d_r2c();
+    auto total = fft.get_measurement(std::string("total"));
+    auto flops = fft.get_measurement(std::string("plan_flops"));
     REQUIRE(total >= 0.0);
-    REQUIRE(out2 == expected_output);
+    REQUIRE(out == expected_output);
+
+    // against the naive DFT
+    check::against_reference_3d(
+        [](hpxfft::fft3D::shared::vector_3d input, const std::string &flag, std::size_t nz)
+        {
+            hpxfft::fft3D::shared::sync fft;
+            fft.initialize(std::move(input), flag, nz);
+            return fft.fft_3d_r2c();
+        });
+
+    // an odd row length cannot be addressed in whole complex values
+    {
+        hpxfft::fft3D::shared::sync fft;
+        CHECK_THROWS_AS(fft.initialize(hpxfft::fft3D::shared::vector_3d(2, 2, 5, 0.0), "estimate", 4),
+                        std::invalid_argument);
+    }
 
     return hpx::finalize();
 }
 
-TEST_CASE("shared loop fft 3d r2c par runs and produces correct output", "[shared loop][3D][fft]")
+TEST_CASE("shared sync fft 3d r2c runs and produces correct output", "[shared sync][3D][fft]")
 {
     hpx::init(&entrypoint_test1, 0, nullptr);
 }

@@ -1,8 +1,10 @@
 #include "../../core/include/hpxfft/3D/shared/naive.hpp"
 #include "../../core/include/hpxfft/util/print_vector_3d.hpp"
+#include "../common/check_shared.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <hpx/hpx_init.hpp>
+#include <stdexcept>
 
 using hpxfft::fft3D::shared::naive;
 using real = double;
@@ -46,6 +48,22 @@ int entrypoint_test1(int argc, char *argv[])
     auto flops = fft.get_measurement(std::string("plan_flops"));
     REQUIRE(total >= 0.0);
     REQUIRE(out == expected_output);
+
+    // against the naive DFT
+    check::against_reference_3d(
+        [](hpxfft::fft3D::shared::vector_3d input, const std::string &flag, std::size_t nz)
+        {
+            hpxfft::fft3D::shared::naive fft;
+            fft.initialize(std::move(input), flag, nz);
+            return fft.fft_3d_r2c();
+        });
+
+    // an odd row length cannot be addressed in whole complex values
+    {
+        hpxfft::fft3D::shared::naive fft;
+        CHECK_THROWS_AS(fft.initialize(hpxfft::fft3D::shared::vector_3d(2, 2, 5, 0.0), "estimate", 4),
+                        std::invalid_argument);
+    }
 
     return hpx::finalize();
 }

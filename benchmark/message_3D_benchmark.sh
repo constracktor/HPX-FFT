@@ -1,5 +1,7 @@
 #!/usr/bin/bash
 # Benchmark script for message size scaling between two nodes
+# Runs one benchmark after the other in the foreground (each step is an srun from this shell, not an sbatch job):
+# start it in tmux/screen or with nohup, it takes hours.
 # $1: Collective (scatter/all_to_all)
 # $2: HPX Parcelport (tcp/mpi/lci)
 ################################################################################
@@ -29,7 +31,7 @@ COLLECTIVE=$1
 # Check if COLLECITVE was provided
 if [ -z "$COLLECTIVE" ]; then
     echo "Error: COLLECTIVE parameter not set."
-    echo "Usage: message_benchmark.sh scatter/all_to_all"
+    echo "Usage: message_3D_benchmark.sh scatter/all_to_all"
     exit 1
 fi
 # Set HPX Parcelport
@@ -37,7 +39,7 @@ PARCELPORT=$2
 # Check if COLLECITVE was provided
 if [ -z "$PARCELPORT" ]; then
     echo "Error: Parcelport parameter not set."
-    echo "Usage: message_benchmark.sh scatter/all_to_all tcp/mpi/lci"
+    echo "Usage: message_3D_benchmark.sh scatter/all_to_all tcp/mpi/lci"
     exit 1
 fi
 ################################################################################
@@ -53,14 +55,14 @@ mkdir -p $RESULT_DIR/plans
 cd $RESULT_DIR
 
 # Config
-LOOP=2
+LOOP=10
 BASE_SIZE=32
 STOP_POW=4
 
 # Loop over HPX-FFT executables
 RUN_SCRIPT="$SCRIPT_DIR/run_hpxfft_message_size.sh"
 for EXE in "${HPXFFT_EXECUTABLES[@]}"; do
-  echo "Submitting job for executable: $EXE"
+  echo "Running executable: $EXE"
 
     $RUN_SCRIPT \
     $EXE $BASE_SIZE $STOP_POW $COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
