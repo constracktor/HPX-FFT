@@ -121,24 +121,21 @@ struct pencil : public base
     void split_vec(const std::size_t x, const exchange_stage stage);
     void split_permuted_vec(const std::size_t x, const exchange_stage stage);
 
-    // scatter communication
-    void communicate_scatter_vec_x(const std::size_t i);
-    void communicate_scatter_vec_y(const std::size_t i);
-    void communicate_scatter_permuted_vec_x(const std::size_t i);
-    void communicate_scatter_permuted_vec_y(const std::size_t i);
+    // communication of one of the four exchanges: the layout of the send buffer (values or permuted) and the stage
+    // select the group (x or y direction) and the buffer scatter communication
+    void communicate_scatter_vec(const std::size_t i, const exchange_stage stage);
+    void communicate_scatter_permuted_vec(const std::size_t i, const exchange_stage stage);
 
     // all to all communication
-    void communicate_all_to_all_vec_x();
-    void communicate_all_to_all_vec_y();
-    void communicate_all_to_all_permuted_vec_x();
-    void communicate_all_to_all_permuted_vec_y();
+    void communicate_all_to_all_vec(const exchange_stage stage);
+    void communicate_all_to_all_permuted_vec(const exchange_stage stage);
 
     // locality information
     std::size_t localities_per_dir_;
     std::size_t pos_dir_x_;
     std::size_t pos_dir_y_;
-    std::size_t generation_counterx_;
-    std::size_t generation_countery_;
+    std::size_t generation_counter_x_;
+    std::size_t generation_counter_y_;
     // block offsets of z: the localities with position i in y direction hold the z frequencies
     // [z_offsets_[i], z_offsets_[i + 1]) after the first exchange
     std::vector<std::size_t> z_offsets_;
