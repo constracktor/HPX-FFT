@@ -17,7 +17,8 @@ int hpx_main(hpx::program_options::variables_map &vm)
     if (std::size_t(1) != num_localities)
     {
         std::cout << "Localities " << num_localities << " instead of 1: Abort runtime\n";
-        return hpx::finalize();
+        hpx::finalize();
+        return 1;
     }
     ////////////////////////////////////////////////////////////////
     // Parameters and Data structures
