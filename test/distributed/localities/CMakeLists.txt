@@ -1,13 +1,9 @@
-# Distributed correctness tests: several localities per test, naive DFT reference. One program, run once per case
-# (--mode picks the case); the sources are one file per group of modes.
+# Distributed correctness tests: several localities per test, naive DFT
+# reference. One program, run once per case (--mode picks the case); the sources
+# are one file per group of modes.
 add_executable(
-  test_distributed_fft
-  test_distributed_fft.cpp
-  run_3d.cpp
-  run_2d.cpp
-  run_shared.cpp
-  run_lifecycle.cpp
-  run_api.cpp)
+  test_distributed_fft test_distributed_fft.cpp run_3d.cpp run_2d.cpp
+                       run_shared.cpp run_lifecycle.cpp run_api.cpp)
 target_link_libraries(
   test_distributed_fft
   PRIVATE HPXFFT::hpxfft
@@ -125,13 +121,27 @@ add_distributed_test(
   --nz=6
   --call_twice=1)
 add_distributed_test(dist_twice_2d_L2 2 --mode=2d --nx=8 --ny=6 --call_twice=1)
-# set_transposed_output changed after initialize: the transform throws (the final-exchange buffers are only allocated
-# for the value at initialize)
+# set_transposed_output changed after initialize: the transform throws (the
+# final-exchange buffers are only allocated for the value at initialize)
 foreach(tr 0 1)
-  add_distributed_test(dist_late_setter_slab_L2_t${tr} 2 --mode=slab --nx=8 --ny=8 --nz=6 --transposed=${tr}
-                       --late_setter=1)
-  add_distributed_test(dist_late_setter_pencil_L4_t${tr} 4 --mode=pencil --nx=8 --ny=8 --nz=6 --transposed=${tr}
-                       --late_setter=1)
+  add_distributed_test(
+    dist_late_setter_slab_L2_t${tr}
+    2
+    --mode=slab
+    --nx=8
+    --ny=8
+    --nz=6
+    --transposed=${tr}
+    --late_setter=1)
+  add_distributed_test(
+    dist_late_setter_pencil_L4_t${tr}
+    4
+    --mode=pencil
+    --nx=8
+    --ny=8
+    --nz=6
+    --transposed=${tr}
+    --late_setter=1)
 endforeach()
 add_distributed_test(dist_twice_agas2d_L2 2 --mode=agas2d --nx=8 --ny=10
                      --call_twice=1)
@@ -151,7 +161,8 @@ foreach(l 1 2)
 endforeach()
 add_distributed_test(dist_agas2d_L2_8x6_scatter 2 --mode=agas2d --nx=8 --ny=6
                      --run=scatter)
-# more y rows than x rows per locality (n_y_local > n_x_local) sizes the transpose futures by y
+# more y rows than x rows per locality (n_y_local > n_x_local) sizes the
+# transpose futures by y
 foreach(flag scatter all_to_all)
   add_distributed_test(dist_agas2d_L4_4x14_${flag} 4 --mode=agas2d --nx=4
                        --ny=14 --run=${flag})
