@@ -36,7 +36,7 @@ if [[ "$BENCH_TARGET" == "nasrin" ]]; then
 elif [[ "$HOSTNAME" == "rostam1" ]]; then
     PARTITION=buran
     THREAD_POW=5
-    NODE=buran01
+    NODE=buran15
     module load gcc/14.2.0
 else
     echo "Hostname is $HOSTNAME — no action taken."
