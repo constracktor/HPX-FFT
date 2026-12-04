@@ -1,6 +1,7 @@
 #include "../../../include/hpxfft/3D/distributed/loop.hpp"
 #include "../../../include/hpxfft/util/comm_basename.hpp"
 #include "../../../include/hpxfft/util/real_length.hpp"
+#include "../../../include/hpxfft/util/transpose.hpp"
 #include <algorithm>
 #include <hpx/runtime_distributed.hpp>  // for hpx::get_locality_id, hpx::get_num_localities
 
@@ -227,107 +228,46 @@ void hpxfft::fft3D::distributed::loop::slab::communicate_all_to_all_permuted_vec
     communication_vec_ = all_to_all_exchange(std::move(permuted_values_prep_), 1).get();
 }
 
-namespace
-{
-// Tile edge (in complex numbers) of the blocked transposes below: a tile of 16 x 16 complex numbers stays in L1 cache,
-// so neither the strided reads nor the strided writes of a transpose thrash the cache.
-constexpr std::size_t TILE = 16;
-}  // namespace
-
 // permute data for FFT in y-direction (only local data)
 void hpxfft::fft3D::distributed::loop::slab::permute_distributed_x_z_y(const std::size_t slice_x,
                                                                        const std::size_t /*i*/)
 {
-    const std::size_t n_y = values_vec_.n_y();
-    const std::size_t n_z = values_vec_.n_z();
-    const std::size_t n_z_c = n_z / 2;
-    const double *src = values_vec_.slice_yz(slice_x);
-    double *dst = permuted_vec_.slice_yz(slice_x);
-    const std::size_t dst_row = permuted_vec_.n_z();
-
-    // blocked transpose of the (y, z) matrix of complex numbers
-    for (std::size_t yb = 0; yb < n_y; yb += TILE)
-    {
-        const std::size_t ye = std::min(yb + TILE, n_y);
-        for (std::size_t zb = 0; zb < n_z_c; zb += TILE)
-        {
-            const std::size_t ze = std::min(zb + TILE, n_z_c);
-            for (std::size_t y = yb; y < ye; ++y)
-            {
-                for (std::size_t z = zb; z < ze; ++z)
-                {
-                    dst[z * dst_row + 2 * y] = src[y * n_z + 2 * z];
-                    dst[z * dst_row + 2 * y + 1] = src[y * n_z + 2 * z + 1];
-                }
-            }
-        }
-    }
+    // transpose of the (y, z) matrix of complex numbers of the slice
+    hpxfft::util::transpose_complex(
+        values_vec_.slice_yz(slice_x),
+        values_vec_.n_z(),
+        permuted_vec_.slice_yz(slice_x),
+        permuted_vec_.n_z(),
+        values_vec_.n_y(),
+        values_vec_.n_z() / 2);
 }
 
 // permute data after communication
 void hpxfft::fft3D::distributed::loop::slab::permute_distributed_z_y_x(const std::size_t slice_y, const std::size_t i)
 {
-    const std::size_t part = values_vec_.n_z() / num_localities_;
-    const std::size_t offset = part * i;
-    const std::size_t n_0 = values_vec_.n_x();  // local y
-    const std::size_t n_1 = part / 2;           // x of the source locality
+    const std::size_t offset = (values_vec_.n_z() / num_localities_) * i;
     const vector_3d &comm = communication_vec_[i];
-    const double *src = comm.data();
-    const std::size_t src_k = comm.n_z();
-    const std::size_t src_x = comm.n_y() * src_k;
-    double *dst = values_vec_.data();
-    const std::size_t dst_k = values_vec_.n_z();
-    const std::size_t dst_y = values_vec_.n_y() * dst_k;
-
-    for (std::size_t zb = 0; zb < n_0; zb += TILE)
-    {
-        const std::size_t ze = std::min(zb + TILE, n_0);
-        for (std::size_t xb = 0; xb < n_1; xb += TILE)
-        {
-            const std::size_t xe = std::min(xb + TILE, n_1);
-            for (std::size_t z = zb; z < ze; ++z)
-            {
-                for (std::size_t x = xb; x < xe; ++x)
-                {
-                    dst[z * dst_y + slice_y * dst_k + offset + 2 * x] = src[x * src_x + slice_y * src_k + 2 * z];
-                    dst[z * dst_y + slice_y * dst_k + offset + 2 * x + 1] =
-                        src[x * src_x + slice_y * src_k + 2 * z + 1];
-                }
-            }
-        }
-    }
+    // rows: x of the source locality, columns: local y
+    hpxfft::util::transpose_complex(
+        comm.data() + slice_y * comm.n_z(),
+        comm.n_y() * comm.n_z(),
+        values_vec_.data() + slice_y * values_vec_.n_z() + offset,
+        values_vec_.n_y() * values_vec_.n_z(),
+        values_vec_.n_z() / num_localities_ / 2,
+        values_vec_.n_x());
 }
 
 void hpxfft::fft3D::distributed::loop::slab::permute_distributed_z_x_y(const std::size_t slice_x, const std::size_t i)
 {
-    const std::size_t offset = y_offsets_[i];
-    const std::size_t n_0 = permuted_vec_.n_x();      // x
-    const std::size_t n_1 = permuted_vec_.n_z() / 2;  // z (complex)
     const vector_3d &comm = communication_vec_[i];
-    const double *src = comm.data();
-    const std::size_t src_x = comm.n_y() * comm.n_z();
-    const std::size_t src_y = comm.n_z();
-    double *dst = permuted_vec_.data();
-    const std::size_t dst_x = permuted_vec_.n_y() * permuted_vec_.n_z();
-    const std::size_t dst_y = permuted_vec_.n_z();
-
-    for (std::size_t zb = 0; zb < n_0; zb += TILE)
-    {
-        const std::size_t ze = std::min(zb + TILE, n_0);
-        for (std::size_t yb = 0; yb < n_1; yb += TILE)
-        {
-            const std::size_t ye = std::min(yb + TILE, n_1);
-            for (std::size_t z = zb; z < ze; ++z)
-            {
-                for (std::size_t y = yb; y < ye; ++y)
-                {
-                    dst[z * dst_x + (offset + slice_x) * dst_y + 2 * y] = src[slice_x * src_x + y * src_y + 2 * z];
-                    dst[z * dst_x + (offset + slice_x) * dst_y + 2 * y + 1] =
-                        src[slice_x * src_x + y * src_y + 2 * z + 1];
-                }
-            }
-        }
-    }
+    // rows: z (complex), columns: x
+    hpxfft::util::transpose_complex(
+        comm.data() + slice_x * comm.n_y() * comm.n_z(),
+        comm.n_z(),
+        permuted_vec_.data() + (y_offsets_[i] + slice_x) * permuted_vec_.n_z(),
+        permuted_vec_.n_y() * permuted_vec_.n_z(),
+        permuted_vec_.n_z() / 2,
+        permuted_vec_.n_x());
 }
 
 void hpxfft::fft3D::distributed::loop::slab::split_vec(const std::size_t x)

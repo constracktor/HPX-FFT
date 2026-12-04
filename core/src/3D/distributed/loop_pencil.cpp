@@ -1,6 +1,7 @@
 #include "../../../include/hpxfft/3D/distributed/loop.hpp"
 #include "../../../include/hpxfft/util/comm_basename.hpp"
 #include "../../../include/hpxfft/util/real_length.hpp"
+#include "../../../include/hpxfft/util/transpose.hpp"
 #include <algorithm>
 #include <hpx/runtime_distributed.hpp>  // for hpx::get_locality_id, hpx::get_num_localities
 
@@ -301,70 +302,32 @@ void hpxfft::fft3D::distributed::loop::pencil::communicate_all_to_all_permuted_v
 
 namespace
 {
-// Tile edge (in complex numbers) of the blocked transposes below: a tile of 16 x 16 complex numbers stays in L1 cache,
-// so neither the strided reads nor the strided writes of a transpose thrash the cache.
-constexpr std::size_t TILE = 16;
-
 using vector_3d = hpxfft::fft3D::distributed::vector_3d;
 
 // dst(slice, z, offset + 2 y) = src(slice, y, 2 z) for y < n_1, z < dst.n_y() (complex numbers)
 void transpose_slice_yz(
     vector_3d &dst, const vector_3d &src, const std::size_t slice, const std::size_t offset, const std::size_t n_1)
 {
-    const std::size_t n_0 = dst.n_y();
-    const double *s = src.data();
-    const std::size_t src_x = src.n_y() * src.n_z();
-    const std::size_t src_y = src.n_z();
-    double *d = dst.data();
-    const std::size_t dst_x = dst.n_y() * dst.n_z();
-    const std::size_t dst_y = dst.n_z();
-
-    for (std::size_t zb = 0; zb < n_0; zb += TILE)
-    {
-        const std::size_t ze = std::min(zb + TILE, n_0);
-        for (std::size_t yb = 0; yb < n_1; yb += TILE)
-        {
-            const std::size_t ye = std::min(yb + TILE, n_1);
-            for (std::size_t z = zb; z < ze; ++z)
-            {
-                for (std::size_t y = yb; y < ye; ++y)
-                {
-                    d[slice * dst_x + z * dst_y + offset + 2 * y] = s[slice * src_x + y * src_y + 2 * z];
-                    d[slice * dst_x + z * dst_y + offset + 2 * y + 1] = s[slice * src_x + y * src_y + 2 * z + 1];
-                }
-            }
-        }
-    }
+    hpxfft::util::transpose_complex(
+        src.data() + slice * src.n_y() * src.n_z(),
+        src.n_z(),
+        dst.data() + slice * dst.n_y() * dst.n_z() + offset,
+        dst.n_z(),
+        n_1,
+        dst.n_y());
 }
 
 // dst(z, slice, offset + 2 x) = src(x, slice, 2 z) for x < n_1, z < dst.n_x() (complex numbers)
 void transpose_slice_xz(
     vector_3d &dst, const vector_3d &src, const std::size_t slice, const std::size_t offset, const std::size_t n_1)
 {
-    const std::size_t n_0 = dst.n_x();
-    const double *s = src.data();
-    const std::size_t src_x = src.n_y() * src.n_z();
-    const std::size_t src_y = src.n_z();
-    double *d = dst.data();
-    const std::size_t dst_x = dst.n_y() * dst.n_z();
-    const std::size_t dst_y = dst.n_z();
-
-    for (std::size_t zb = 0; zb < n_0; zb += TILE)
-    {
-        const std::size_t ze = std::min(zb + TILE, n_0);
-        for (std::size_t xb = 0; xb < n_1; xb += TILE)
-        {
-            const std::size_t xe = std::min(xb + TILE, n_1);
-            for (std::size_t z = zb; z < ze; ++z)
-            {
-                for (std::size_t x = xb; x < xe; ++x)
-                {
-                    d[z * dst_x + slice * dst_y + offset + 2 * x] = s[x * src_x + slice * src_y + 2 * z];
-                    d[z * dst_x + slice * dst_y + offset + 2 * x + 1] = s[x * src_x + slice * src_y + 2 * z + 1];
-                }
-            }
-        }
-    }
+    hpxfft::util::transpose_complex(
+        src.data() + slice * src.n_z(),
+        src.n_y() * src.n_z(),
+        dst.data() + slice * dst.n_z() + offset,
+        dst.n_y() * dst.n_z(),
+        n_1,
+        dst.n_x());
 }
 }  // namespace
 
