@@ -53,8 +53,8 @@ void hpxfft::fft3D::distributed::loop::pencil::initialize(
     values_prep_.resize(localities_per_dir_);
     permuted_values_prep_.resize(localities_per_dir_);
     transposed_out_at_initialize_ = transposed_out_;
-    values_prep2_.resize(localities_per_dir_);
-    permuted_values_prep2_.resize(localities_per_dir_);
+    back_values_prep_.resize(localities_per_dir_);
+    back_permuted_values_prep_.resize(localities_per_dir_);
     for (std::size_t i = 0; i < localities_per_dir_; ++i)
     {
         permuted_values_prep_[i] = vector_3d(n_x_local_, n_z_local_, 2 * n_y_local_, vector_3d::uninitialized);
@@ -63,8 +63,8 @@ void hpxfft::fft3D::distributed::loop::pencil::initialize(
         // the buffers of the exchanges back to the original layout are only needed without transposed output
         if (!transposed_out_)
         {
-            permuted_values_prep2_[i] = vector_3d(n_x_local_, n_z_local_, 2 * n_y_local_, vector_3d::uninitialized);
-            values_prep2_[i] = vector_3d(n_y_local_, n_z_local_, 2 * n_x_local_, vector_3d::uninitialized);
+            back_permuted_values_prep_[i] = vector_3d(n_x_local_, n_z_local_, 2 * n_y_local_, vector_3d::uninitialized);
+            back_values_prep_[i] = vector_3d(n_y_local_, n_z_local_, 2 * n_x_local_, vector_3d::uninitialized);
         }
     }
     // create FFTW plans
@@ -195,7 +195,8 @@ void hpxfft::fft3D::distributed::loop::pencil::initialize(
 // scatter communitcation
 void hpxfft::fft3D::distributed::loop::pencil::communicate_scatter_vec_x(const std::size_t i)
 {
-    communication_futures_[i] = scatter_exchange(2 * i, i, pos_dir_x_, std::move(values_prep2_), generation_counterx_);
+    communication_futures_[i] =
+        scatter_exchange(2 * i, i, pos_dir_x_, std::move(back_values_prep_), generation_counterx_);
 }
 
 void hpxfft::fft3D::distributed::loop::pencil::communicate_scatter_vec_y(const std::size_t i)
@@ -213,7 +214,7 @@ void hpxfft::fft3D::distributed::loop::pencil::communicate_scatter_permuted_vec_
 void hpxfft::fft3D::distributed::loop::pencil::communicate_scatter_permuted_vec_y(const std::size_t i)
 {
     communication_futures_[i] =
-        scatter_exchange(2 * i + 1, i, pos_dir_y_, std::move(permuted_values_prep2_), generation_countery_);
+        scatter_exchange(2 * i + 1, i, pos_dir_y_, std::move(back_permuted_values_prep_), generation_countery_);
 }
 
 // scatter communication (flat or hierarchical communicators): the locality `root` of a group sends one block to every
@@ -282,7 +283,7 @@ hpxfft::fft3D::distributed::loop::pencil::all_to_all_exchange(
 
 void hpxfft::fft3D::distributed::loop::pencil::communicate_all_to_all_vec_x()
 {
-    communication_vec_ = all_to_all_exchange(0, std::move(values_prep2_), generation_counterx_).get();
+    communication_vec_ = all_to_all_exchange(0, std::move(back_values_prep_), generation_counterx_).get();
 }
 
 void hpxfft::fft3D::distributed::loop::pencil::communicate_all_to_all_vec_y()
@@ -297,7 +298,7 @@ void hpxfft::fft3D::distributed::loop::pencil::communicate_all_to_all_permuted_v
 
 void hpxfft::fft3D::distributed::loop::pencil::communicate_all_to_all_permuted_vec_y()
 {
-    communication_vec_ = all_to_all_exchange(1, std::move(permuted_values_prep2_), generation_countery_).get();
+    communication_vec_ = all_to_all_exchange(1, std::move(back_permuted_values_prep_), generation_countery_).get();
 }
 
 namespace
@@ -362,9 +363,9 @@ void hpxfft::fft3D::distributed::loop::pencil::permute_distributed_z_y_x(const s
     }
 }
 
-void hpxfft::fft3D::distributed::loop::pencil::split_vec(const std::size_t x, const std::size_t dummy)
+void hpxfft::fft3D::distributed::loop::pencil::split_vec(const std::size_t x, const exchange_stage stage)
 {
-    if (dummy == 1)
+    if (stage == exchange_stage::forward)
     {
         for (std::size_t j = 0; j < localities_per_dir_; j++)
         {
@@ -376,44 +377,31 @@ void hpxfft::fft3D::distributed::loop::pencil::split_vec(const std::size_t x, co
             }
         }
     }
-    else if (dummy == 2)
+    else
     {
         std::size_t part = values_vec_.n_z() / localities_per_dir_;
         for (std::size_t j = 0; j < localities_per_dir_; j++)
         {
-            for (std::size_t y = 0; y < values_prep2_[j].n_y(); ++y)
+            for (std::size_t y = 0; y < back_values_prep_[j].n_y(); ++y)
             {
                 // contiguous run in z: plain copy
-                std::copy_n(&values_vec_(x, y, part * j), part, &values_prep2_[j](x, y, 0));
+                std::copy_n(&values_vec_(x, y, part * j), part, &back_values_prep_[j](x, y, 0));
             }
         }
     }
 }
 
-void hpxfft::fft3D::distributed::loop::pencil::split_permuted_vec(const std::size_t x, const std::size_t dummy)
+void hpxfft::fft3D::distributed::loop::pencil::split_permuted_vec(const std::size_t x, const exchange_stage stage)
 {
-    if (dummy == 1)
+    // the buffers of both exchanges have the same shape
+    auto &prep = (stage == exchange_stage::forward) ? permuted_values_prep_ : back_permuted_values_prep_;
+    const std::size_t part = permuted_vec_.n_z() / localities_per_dir_;
+    for (std::size_t j = 0; j < localities_per_dir_; j++)
     {
-        std::size_t part = permuted_vec_.n_z() / localities_per_dir_;
-        for (std::size_t j = 0; j < localities_per_dir_; j++)
+        for (std::size_t y = 0; y < permuted_vec_.n_y(); ++y)
         {
-            for (std::size_t y = 0; y < permuted_vec_.n_y(); ++y)
-            {
-                // contiguous run in z: plain copy
-                std::copy_n(&permuted_vec_(x, y, part * j), part, &permuted_values_prep_[j](x, y, 0));
-            }
-        }
-    }
-    else if (dummy == 2)
-    {
-        std::size_t part = permuted_vec_.n_z() / localities_per_dir_;
-        for (std::size_t j = 0; j < localities_per_dir_; j++)
-        {
-            for (std::size_t y = 0; y < permuted_vec_.n_y(); ++y)
-            {
-                // contiguous run in z: plain copy
-                std::copy_n(&permuted_vec_(x, y, part * j), part, &permuted_values_prep2_[j](x, y, 0));
-            }
+            // contiguous run in z: plain copy
+            std::copy_n(&permuted_vec_(x, y, part * j), part, &prep[j](x, y, 0));
         }
     }
 }
@@ -440,7 +428,7 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::pencil::
                 fft_1d_r2c_inplace(i, j);
             }
             // rearrange the slice for the communication step while it is still in cache (fused with the FFTs)
-            split_vec(i, 1);
+            split_vec(i, exchange_stage::forward);
         });
     // the split is part of the FFT task: first_split is 0
     auto start_first_split = t_.now();
@@ -512,7 +500,7 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::pencil::
             }
             // rearrange the slice for the communication step (split along the third dimension, y) while it is
             // still in cache (fused with the FFTs)
-            split_permuted_vec(i, 1);
+            split_permuted_vec(i, exchange_stage::forward);
         });
     // the split is part of the FFT task: second_split is 0
     auto start_second_split = t_.now();
@@ -591,7 +579,7 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::pencil::
             if (!transposed_out_)
             {
                 // rearrange the slice for the communication step while it is still in cache (fused with the FFTs)
-                split_vec(i, 2);
+                split_vec(i, exchange_stage::back);
             }
         });
     // the split is part of the FFT task: third_split is 0
@@ -678,7 +666,7 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::pencil::
         [&](auto i)
         {
             // rearrange for communication step
-            split_permuted_vec(i, 2);
+            split_permuted_vec(i, exchange_stage::back);
         });
     // communication for FFT in third dimension
     auto start_fourth_comm = t_.now();

@@ -113,9 +113,13 @@ struct pencil : public base
     void permute_distributed_x_z_y(const std::size_t slice_x, const std::size_t i) override;
     void permute_distributed_z_y_x(const std::size_t slice_y, const std::size_t i) override;
 
+    // the four exchanges of a transform: the two between the FFTs (forward) and, unless the output stays transposed,
+    // the two back to the original layout (back)
+    enum class exchange_stage { forward, back };
+
     // split data for communication
-    void split_vec(const std::size_t i, const std::size_t j);
-    void split_permuted_vec(const std::size_t i, const std::size_t j);
+    void split_vec(const std::size_t x, const exchange_stage stage);
+    void split_permuted_vec(const std::size_t x, const exchange_stage stage);
 
     // scatter communication
     void communicate_scatter_vec_x(const std::size_t i);
@@ -139,8 +143,10 @@ struct pencil : public base
     // [z_offsets_[i], z_offsets_[i + 1]) after the first exchange
     std::vector<std::size_t> z_offsets_;
 
-    vector_comm values_prep2_;
-    vector_comm permuted_values_prep2_;
+    // send buffers of the exchanges back to the original layout (the buffers of the forward exchanges are values_prep_
+    // and permuted_values_prep_); not allocated with transposed output
+    vector_comm back_values_prep_;
+    vector_comm back_permuted_values_prep_;
 
     // all_to_all of the group (0: x direction, 1: y direction)
     hpx::future<std::vector<vector_3d>>
