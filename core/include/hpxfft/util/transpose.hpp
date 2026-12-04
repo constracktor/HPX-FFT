@@ -4,9 +4,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#if defined(__SSE2__)
-#include <emmintrin.h>
-#endif
 
 namespace hpxfft::util
 {
@@ -37,12 +34,8 @@ inline void transpose_complex(
             {
                 for (std::size_t c = c0; c < c1; ++c)
                 {
-#if defined(__SSE2__)
-                    _mm_storeu_pd(dst + c * dst_ld + 2 * r, _mm_loadu_pd(src + r * src_ld + 2 * c));
-#else
                     dst[c * dst_ld + 2 * r] = src[r * src_ld + 2 * c];
                     dst[c * dst_ld + 2 * r + 1] = src[r * src_ld + 2 * c + 1];
-#endif
                 }
             }
         }
