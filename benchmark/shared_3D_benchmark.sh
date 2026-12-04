@@ -29,6 +29,7 @@ if [[ "$BENCH_TARGET" == "nasrin" ]]; then
     PARTITION=cuda-A100-amd
     THREAD_POW=7
     NODE=nasrin0
+    module load gcc/14.2.0
 elif [[ "$HOSTNAME" == "rostam1" ]]; then
     PARTITION=buran
     THREAD_POW=5
