@@ -59,7 +59,8 @@ use the installed library in `install/lib64` (buran, nasrin); elsewhere
 - `compile_fftw_examples.sh`: builds the FFTW and P3DFFT++ reference examples in `examples/fftw/build`.
 - `compile_tests.sh`: builds the tests in `test/build`.
 
-Submitted with `sbatch`, the scripts write their logs to `output/`.
+Submitted with `sbatch`, the scripts write their logs to the submit directory (`output_compile*_<jobid>.log` and
+`output_error_compile*_<jobid>.log`).
 
 ## Problem Sizes
 
