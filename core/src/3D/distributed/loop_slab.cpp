@@ -433,10 +433,9 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::slab::ff
         });
     // the split is part of the FFT task: second_split is 0
     auto start_second_split = t_.now();
-    if (transposed_out_)
+    // timings of the phases up to the last FFT: the same for both layouts of the result
+    const auto record_phases = [&](const auto stop_total)
     {
-        // result stays in y-z-x layout (y distributed): no final transpose
-        auto stop_total = t_.now();
         measurements_["total"] = stop_total - start_total;
         measurements_["first_fftw"] = start_first_permute - start_total;
         measurements_["first_permute"] = start_second_fft - start_first_permute;
@@ -445,6 +444,12 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::slab::ff
         measurements_["first_comm"] = start_second_permute - start_first_comm;
         measurements_["second_permute"] = start_third_fft - start_second_permute;
         measurements_["third_fftw"] = start_second_split - start_third_fft;
+    };
+    if (transposed_out_)
+    {
+        // result stays in y-z-x layout (y distributed): no final transpose
+        auto stop_total = t_.now();
+        record_phases(stop_total);
         measurements_["second_split"] = 0.0;
         measurements_["second_comm"] = 0.0;
         measurements_["third_permute"] = 0.0;
@@ -500,14 +505,7 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::slab::ff
 
     ////////////////////////////////////////////////////////////////
     // additional runtimes
-    measurements_["total"] = stop_total - start_total;
-    measurements_["first_fftw"] = start_first_permute - start_total;
-    measurements_["first_permute"] = start_second_fft - start_first_permute;
-    measurements_["second_fftw"] = start_first_split - start_second_fft;
-    measurements_["first_split"] = start_first_comm - start_first_split;
-    measurements_["first_comm"] = start_second_permute - start_first_comm;
-    measurements_["second_permute"] = start_third_fft - start_second_permute;
-    measurements_["third_fftw"] = start_second_split - start_third_fft;
+    record_phases(stop_total);
     measurements_["second_split"] = start_second_comm - start_second_split;
     measurements_["second_comm"] = start_third_permute - start_second_comm;
     measurements_["third_permute"] = stop_total - start_third_permute;

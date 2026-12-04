@@ -231,16 +231,21 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::loop::fft_2d_r
         });
     // the split is part of the FFT task: second_split is 0
     auto start_second_split = t_.now();
-    if (transposed_out_)
+    // timings of the phases up to the last FFT: the same for both layouts of the result
+    const auto record_phases = [&](const auto stop_total)
     {
-        // result stays in (y_local, x) layout: no final transpose
-        auto stop_total = t_.now();
         measurements_["total"] = stop_total - start_total;
         measurements_["first_fftw"] = start_first_split - start_total;
         measurements_["first_split"] = start_first_comm - start_first_split;
         measurements_["first_comm"] = start_first_trans - start_first_comm;
         measurements_["first_trans"] = start_second_fft - start_first_trans;
         measurements_["second_fftw"] = start_second_split - start_second_fft;
+    };
+    if (transposed_out_)
+    {
+        // result stays in (y_local, x) layout: no final transpose
+        auto stop_total = t_.now();
+        record_phases(stop_total);
         measurements_["second_split"] = 0.0;
         measurements_["second_comm"] = 0.0;
         measurements_["second_trans"] = 0.0;
@@ -288,12 +293,7 @@ hpxfft::fft2D::distributed::vector_2d hpxfft::fft2D::distributed::loop::fft_2d_r
 
     ////////////////////////////////////////////////////////////////
     // additional runtimes
-    measurements_["total"] = stop_total - start_total;
-    measurements_["first_fftw"] = start_first_split - start_total;
-    measurements_["first_split"] = start_first_comm - start_first_split;
-    measurements_["first_comm"] = start_first_trans - start_first_comm;
-    measurements_["first_trans"] = start_second_fft - start_first_trans;
-    measurements_["second_fftw"] = start_second_split - start_second_fft;
+    record_phases(stop_total);
     measurements_["second_split"] = start_second_comm - start_second_split;
     measurements_["second_comm"] = start_second_trans - start_second_comm;
     measurements_["second_trans"] = stop_total - start_second_trans;
