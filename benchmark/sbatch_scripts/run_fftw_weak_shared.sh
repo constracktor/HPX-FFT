@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=fftw_job          # Job name
-#SBATCH --output=fftw_job.log        # Standard output
+#SBATCH --output=fftw_job_%A.log        # Standard output
 #SBATCH --error=fftw_error_%A.log    # Error Log
 #SBATCH --mail-type=NONE                # Mail events (NONE, BEGIN, END, FAIL, ALL)
 #SBATCH --time=2:00:00                 # Time limit hrs:min:sec

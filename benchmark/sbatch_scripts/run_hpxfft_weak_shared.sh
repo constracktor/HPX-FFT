@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=hpxfft_job          # Job name
-#SBATCH --output=hpxfft_job.log        # Standard output
+#SBATCH --output=hpxfft_job_%A.log        # Standard output
 #SBATCH --error=hpxfft_error_%A.log    # Error Log
 #SBATCH --mail-type=NONE               # Mail events (NONE, BEGIN, END, FAIL, ALL)
 #SBATCH --time=2:00:00                 # Time limit hrs:min:sec
