@@ -41,16 +41,17 @@ starts the localities over TCP. With an MPI-only HPX every multi-locality test a
 The requirements can be also installed using the provided spack environments in `spack-repo/environments`, e.g.
 `spack env create hpxfft_x86_buran spack-repo/environments/hpxfft_x86_buran.yaml` (the
 environments add the HPX recipe in `spack-repo/spack_repo/hpxfft` themselves). `hpxfft_ci.yaml` is the CI
-environment (HPX 2.0.0, TCP). The machine environments (`hpxfft_x86_buran`, `hpxfft_x86_epyc`, `hpxfft_arm_ookami`)
-use HPX 2.0.0 (`cxxstd=20`) with GCC 14.2.0 and `networking=all` (buran) or `networking=tcp,mpi` (epyc, ookami), so
-all of them can run the distributed tests.
+environment (HPX 2.0.0, TCP). The machine environments `hpxfft_x86_buran` and `hpxfft_x86_nasrin`
+use HPX 2.0.0 (`cxxstd=20`) with GCC 14.2.0 and `networking=all`, so both can run the distributed tests. Only the buran,
+nasrin and CI environments are maintained; `hpxfft_x86_epyc.yaml` and `hpxfft_arm_ookami.yaml` are the unchanged
+v0.1.0 files (HPX 1.11) and are not used by the scripts.
 
 ## How to Compile HPX-FFT
 
-We provide simple compilation scripts. On known machines (ipvs-epyc1, buran and ookami) they load GCC 14.2.0 and
+We provide simple compilation scripts. On known machines (buran and nasrin) they load GCC 14.2.0 and
 activate the matching spack environment if it exists; elsewhere they use the compiler and packages of the current
 environment. They can be easily tailored towards specific needs. `compile_tests.sh` and `compile_hpxfft_examples.sh`
-use the installed library in `install/lib` (ipvs-epyc1) or `install/lib64` (buran, ookami); elsewhere
+use the installed library in `install/lib64` (buran, nasrin); elsewhere
 `compile_tests.sh` uses the directory of the installed `HPXFFTConfig.cmake`.
 
 - `compile.sh`: builds the library in `build/` and installs it to `install/`.
@@ -234,8 +235,8 @@ srun --mpi=pmix -N 2  -n 4 p3dfft_mpi_omp    4    512 512 512   2     1
 ## How to Run Benchmarks (wip)
 
 Compile the examples first and run the scripts from the repository root, e.g.
-`./benchmark/shared_3D_benchmark.sh measure`. They pick the cluster by hostname (rostam1 with the buran partition;
-the shared scripts also know login1 and ipvsmisc) and exit elsewhere. The shared scripts submit `sbatch` jobs, the
+`./benchmark/shared_3D_benchmark.sh measure`. They pick the cluster by hostname (rostam1 with the buran partition, or
+`BENCH_TARGET=nasrin` for the 128 core node nasrin0) and exit elsewhere. The shared scripts submit `sbatch` jobs, the
 distributed and message scripts call `srun` for every run. The jobs use the scripts in `benchmark/sbatch_scripts/`
 and write the runtimes to `<shared|distributed|message>_benchmark_on_<partition>/`.
 
