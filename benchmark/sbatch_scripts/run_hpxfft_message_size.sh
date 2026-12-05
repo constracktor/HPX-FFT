@@ -7,7 +7,7 @@
 # $5: Number of threads per node
 # $6: Number of runs
 # $7: Partition
-# $8: HPX Parcelport
+# $8: HPX Parcelport (tcp/mpi/lci/lcw/openshmem/gasnet)
 
 # Log Info
 pwd; hostname; date
@@ -17,6 +17,8 @@ NUMA=""
 if [[ "${NUMA_INTERLEAVE:-1}" == "1" ]] && command -v numactl >/dev/null 2>&1; then
     NUMA="numactl --interleave=all"
 fi
+# Parcelport launcher (tcp/mpi/lci/lcw/openshmem/gasnet)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/parcelport.sh"
 # Parameters
 BASE_SIZE=$2
 POW_STOP=$3
@@ -26,7 +28,7 @@ PARTITION=$7
 PARCELPORT=$8
 # Get run command
 OPTIONS=""
-COMMAND="srun --mpi=pmix -p $PARTITION -N 2 -n 2 -c $THREADS $NUMA"
+parcelport_setup "$PARCELPORT" 2 $THREADS $PARTITION || exit 1
 EXECUTABLE=$1
 # the 2D agas component needs ny / 2 + 1 divisible by the number of localities: ny = size - 2 (nx = size)
 NY_OFFSET=0
@@ -37,7 +39,6 @@ ARGUMENTS="--nx=$BASE_SIZE --ny=$((BASE_SIZE - NY_OFFSET)) --plan="estimate" --r
 if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
     ARGUMENTS="--nx=$BASE_SIZE --ny=$BASE_SIZE --nz=$BASE_SIZE --plan="estimate" --run=$4"
 fi
-PARCELPORTS="--hpx:ini=hpx.parcel.mpi.enable=0 --hpx:ini=hpx.parcel.tcp.enable=0 --hpx:ini=hpx.parcel.lci.enable=0 --hpx:ini=hpx.parcel.$PARCELPORT.enable=1"
 # Message size scaling loop on 2 nodes
 echo 'Submiting warmup:' $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
 $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS --header=true

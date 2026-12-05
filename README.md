@@ -46,10 +46,11 @@ use HPX 2.0.0 (`cxxstd=20`) with GCC 14.2.0 and `networking=all`, so both can ru
 nasrin and CI environments are maintained; `hpxfft_x86_epyc.yaml` and `hpxfft_arm_ookami.yaml` are the unchanged
 v0.1.0 files (HPX 1.11) and are not used by the scripts.
 
-### HPX with all five parcelports (OpenSHMEM and GASNet)
+### HPX with all six parcelports (LCW, OpenSHMEM and GASNet)
 
-HPX master has the TCP, MPI and LCI parcelports; the OpenSHMEM (PR 7519) and GASNet (PR 7655) parcelports are
-separate pull requests. A build of HPX with both merged into master, with GASNet-EX (PAR mode, `-fPIC`, conduits ibv,
+HPX master has the TCP, MPI, LCI and (optional) LCW parcelports; the OpenSHMEM (PR 7519) and GASNet (PR 7655) parcelports are
+separate pull requests. A build of HPX with both merged into master and with LCW enabled (`HPX_WITH_PARCELPORT_LCW=ON`,
+`HPX_WITH_FETCH_LCW=ON`; LCW uses its MPI backend here), with GASNet-EX (PAR mode, `-fPIC`, conduits ibv,
 mpi, smp and udp), an Open MPI with OSHMEM over UCX 1.18.1 (`+thread_multiple`), FFTW and P3DFFT++ is installed in
 `/work/alex/git_workspace/hpx-all-parcelports` and linked from `~/hpx_parcelports/hpx-all-parcelports`. Source its
 `env.sh` before the compile scripts; they then use this HPX instead of a spack environment:
@@ -62,15 +63,15 @@ source ~/hpx_parcelports/hpx-all-parcelports/env.sh
 others off (`ini` below is the same set of options as for the MPI parcelport):
 ```
 ini() { for p in tcp mpi lci lcw openshmem gasnet; do [ $p = $1 ] && echo -n "--hpx:ini=hpx.parcel.$p.enable=1 --hpx:ini=hpx.parcel.$p.priority=1000 " || echo -n "--hpx:ini=hpx.parcel.$p.enable!=0 "; done; echo "--hpx:ini=hpx.parcel.bootstrap=$1 --hpx:ini=hpx.max_idle_loop_count=0"; }
-srun --mpi=pmix -N2 -n2 ./app $(ini tcp)    # also mpi and lci
+srun --mpi=pmix -N2 -n2 ./app $(ini tcp)    # also mpi, lci and lcw
 oshrun -n 2 --map-by ppr:1:node --bind-to none --mca osc ucx -x SMA_SYMMETRIC_SIZE=1G -x LD_LIBRARY_PATH ./app $(ini openshmem) --hpx:ignore-batch-env
 GASNET_IBV_SPAWNER=mpi GASNET_PHYSMEM_MAX='167 GB' mpirun -n 2 --map-by ppr:1:node --bind-to none -x GASNET_IBV_SPAWNER -x GASNET_PHYSMEM_MAX -x LD_LIBRARY_PATH ./app $(ini gasnet) --hpx:ignore-batch-env
 ```
 The OpenSHMEM parcelport of PR 7519 initializes OpenSHMEM in every process of a build that contains it, which hangs
 plain TCP runs with more than one locality (also the HPX-FFT test launcher); this HPX starts it only when it is enabled
 and bootstraps the job (`hpx.parcel.bootstrap=openshmem`, like the GASNet parcelport), and `hpxrun.py -p openshmem` sets
-that. A distributed hello world over each of the five parcelports on two buran nodes passes with these commands
-(`hpx-all-parcelports/smoke`). Do not pass `--mca sshmem_base_start_address 0` (which `hpxrun.py -r oshrun` adds) to this
+that. A distributed hello world over each of the six parcelports on two buran nodes passes with these commands
+(`hpx-all-parcelports/smoke`; LCW was checked with the same `srun` line as MPI). Do not pass `--mca sshmem_base_start_address 0` (which `hpxrun.py -r oshrun` adds) to this
 Open MPI: SHMEM initialization fails with it. `GASNET_PHYSMEM_MAX` avoids a 30 second probe of the pinnable memory at
 start-up.
 
@@ -277,16 +278,22 @@ and write the runtimes to `<shared|distributed|message>_benchmark_on_<partition>
 
 - `shared_3D_benchmark.sh estimate/measure`: strong, weak and problem size scaling of the 3D shared examples (and
   the slab example on one locality) against `fftw_{omp,threads,mpi_omp,mpi_threads}_3d`.
-- `distributed_3D_benchmark.sh estimate/measure <run> tcp/mpi/lci`: strong scaling of slab (1 to 16 nodes) and pencil
+- `distributed_3D_benchmark.sh estimate/measure <run> <parcelport>`: strong scaling of slab (1 to 16 nodes) and pencil
   (1, 4, 9, 16 nodes) against FFTW MPI and P3DFFT++, weak scaling of slab against FFTW MPI; `<run>` is passed as
   `--run`.
-- `message_3D_benchmark.sh <run> tcp/mpi/lci`: message size scaling of the slab example on two nodes.
+- `message_3D_benchmark.sh <run> <parcelport>`: message size scaling of the slab example on two nodes.
 - `shared_benchmark.sh`, `distributed_benchmark.sh`, `message_benchmark.sh`: the 2D counterparts (same arguments)
   with the `*_2d` examples. The 2D agas component needs an even `ny` with `ny / 2 + 1` divisible by the number of
   localities, so the run scripts use `ny = size - 2` (and `nx = size`) for `hpxfft_distributed_agas_2d`.
 
 Notes on the run scripts:
 
+- `<parcelport>` is `tcp`, `mpi`, `lci`, `lcw`, `openshmem` or `gasnet`. `benchmark/parcelport.sh` builds the launcher and the HPX
+  options for it: `srun --mpi=pmix` for the first four, as before; `oshrun` (OpenSHMEM) and `mpirun` (GASNet-EX ibv)
+  for the others, each run inside its own `sbatch --wait` allocation (`benchmark/launch_in_allocation.sh`) because
+  Open MPI has to start on the allocated nodes. `lcw` needs an HPX built with `HPX_WITH_PARCELPORT_LCW=ON`; `openshmem` and `gasnet` need the HPX with PR 7519 and 7655 and the
+  examples built against it: source its `env.sh` (see above) before the benchmark script. `SMA_SYMMETRIC_SIZE` (default
+  1G) and `GASNET_PHYSMEM_MAX` (default 167 GB) override the OpenSHMEM symmetric heap and the GASNet memory limit.
 - The FFTW and P3DFFT++ scripts pin the OpenMP threads (`OMP_PROC_BIND=close`, `OMP_PLACES=cores`) inside the CPUs that
   Slurm gives each task.
 - The HPX size runs pass `--hpx:ini=hpx.stacks.use_guard_pages=0`: every HPX thread stack with a guard page needs two

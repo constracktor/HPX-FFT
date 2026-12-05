@@ -4,7 +4,7 @@
 # start it in tmux/screen or with nohup, it takes hours.
 # $1: FFTW planning flag (estimate/measure)
 # $2: Collective (scatter/all_to_all)
-# $3: HPX Parcelport (tcp/mpi/lci)
+# $3: HPX Parcelport (tcp/mpi/lci/lcw/openshmem/gasnet)
 ################################################################################
 # Config
 ################################################################################
@@ -41,7 +41,7 @@ FFTW_PLAN=$1
 # Check if FFTW_PLAN was provided
 if [ -z "$FFTW_PLAN" ]; then
     echo "Error: FFTW_PLAN parameter not set."
-    echo "Usage: distributed_benchmark.sh estimate/measure scatter/all_to_all tcp/mpi/lci"
+    echo "Usage: distributed_benchmark.sh estimate/measure scatter/all_to_all tcp/mpi/lci/lcw/openshmem/gasnet"
     exit 1
 fi
 # Set Collective
@@ -49,7 +49,7 @@ COLLECTIVE=$2
 # Check if COLLECITVE was provided
 if [ -z "$COLLECTIVE" ]; then
     echo "Error: COLLECTIVE parameter not set."
-    echo "Usage: distributed_benchmark.sh estimate/measure scatter/all_to_all tcp/mpi/lci"
+    echo "Usage: distributed_benchmark.sh estimate/measure scatter/all_to_all tcp/mpi/lci/lcw/openshmem/gasnet"
     exit 1
 fi
 # Set HPX Parcelport
@@ -57,9 +57,12 @@ PARCELPORT=$3
 # Check if COLLECITVE was provided
 if [ -z "$PARCELPORT" ]; then
     echo "Error: Parcelport parameter not set."
-    echo "Usage: distributed_benchmark.sh estimate/measure scatter/all_to_all tcp/mpi/lci"
+    echo "Usage: distributed_benchmark.sh estimate/measure scatter/all_to_all tcp/mpi/lci/lcw/openshmem/gasnet"
     exit 1
 fi
+# Check that it is one of the known parcelports (openshmem and gasnet need the HPX with all parcelports, see README)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/parcelport.sh"
+parcelport_check "$PARCELPORT" || exit 1
 
 ################################################################################
 # Run benchmarks

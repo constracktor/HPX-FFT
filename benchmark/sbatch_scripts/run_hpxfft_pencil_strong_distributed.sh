@@ -11,7 +11,7 @@
 # $7: Number of threads per node
 # $8: Number of runs
 # $9: Partition
-# $10: HPX Parcelport
+# $10: HPX Parcelport (tcp/mpi/lci/lcw/openshmem/gasnet)
 
 # Log Info
 pwd; hostname; date
@@ -27,6 +27,8 @@ fi
 if [[ "${WISDOM:-1}" == "1" && "$2" != "estimate" ]]; then
     export FFTW_WISDOM_DIR="${WISDOM_DIR:-$PWD/wisdom}"
 fi
+# Parcelport launcher (tcp/mpi/lci/lcw/openshmem/gasnet)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/parcelport.sh"
 # Parameters
 NODES_START=$3
 NODES_STOP=$4
@@ -37,10 +39,9 @@ PARTITION=$9
 PARCELPORT=${10}
 # Get run command
 OPTIONS=""
-COMMAND="srun --mpi=pmix -p $PARTITION -N $((NODES_START**2)) -n $((NODES_START**2)) -c $THREADS $NUMA"
+parcelport_setup "$PARCELPORT" $((NODES_START**2)) $THREADS $PARTITION || exit 1
 EXECUTABLE=$1
 ARGUMENTS="--nx=$BASE_SIZE --ny=$BASE_SIZE --nz=$BASE_SIZE --plan=$2 --run=$6"
-PARCELPORTS="--hpx:ini=hpx.parcel.mpi.enable=0 --hpx:ini=hpx.parcel.tcp.enable=0 --hpx:ini=hpx.parcel.lci.enable=0 --hpx:ini=hpx.parcel.$PARCELPORT.enable=1"
 # Strong scaling loop from NODES_START^2 to NODES_STOP^2 nodes
 echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
 HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS --header=true
@@ -52,7 +53,7 @@ done
 for (( i=NODES_START+1; i<=NODES_STOP; i=i+1 ))
 do
     SIZE=$((i**2))
-    COMMAND="srun --mpi=pmix -p $PARTITION -N $SIZE -n $SIZE -c $THREADS $NUMA"
+    parcelport_setup "$PARCELPORT" $SIZE $THREADS $PARTITION || exit 1
     for (( j=0; j<$LOOP; j=j+1 ))
     do
         echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
