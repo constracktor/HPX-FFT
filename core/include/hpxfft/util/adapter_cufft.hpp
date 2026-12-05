@@ -61,6 +61,17 @@ struct r2c_many : plan_base
     void execute(double *in, cufftDoubleComplex *out);
 };
 
+// One multi-dimensional (rank 2 or 3) real-to-complex (double) transform of an n0 x n1 (x n2) array, in place on the
+// padded layout (the last dimension holds 2 * (n / 2 + 1) doubles, like the arrays of the loops): cuFFT's own 2D / 3D
+// plan (as cufftPlan2d / cufftPlan3d), which fuses the passes and is faster on one GPU than the separate row and column
+// plans.
+struct r2c_nd : plan_base
+{
+    void plan(int rank, const int *dims, cudaStream_t stream);
+
+    void execute(double *in, cufftDoubleComplex *out);
+};
+
 // Batch of `howmany` 1D complex-to-complex (double) transforms of length `n`: transform k reads in[k * dist + j *
 // stride] and writes out[k * dist + j * stride]. With dist = 1 and stride = row length the batch transforms the columns
 // of a row-major matrix in place without a transpose (the batch dimension is the contiguous one, so the access

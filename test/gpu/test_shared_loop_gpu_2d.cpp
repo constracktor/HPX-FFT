@@ -68,14 +68,18 @@ int entrypoint(int, char **)
     const std::size_t shapes[][2] = { { 12, 10 }, { 1, 10 }, { 5, 62 }, { 9, 64 }, { 4, 126 }, { 8, 70 }, { 33, 30 } };
     for (const auto &shape : shapes)
     {
-        loop_gpu fft;
-        fft.initialize(make_input(shape[0], shape[1]), "estimate", shape[1]);
-        const vector_2d out = fft.fft_2d_r2c();
-        INFO("nx " << shape[0] << " ny " << shape[1]);
-        CHECK(max_error_vs_reference(out, shape[0], shape[1]) < 1e-9);
-        for (const char *key : { "h2d", "first_fftw", "second_fftw", "d2h", "total", "plan" })
+        for (const bool fused : { true, false })
         {
-            CHECK(fft.get_measurement(key) >= 0.0);
+            loop_gpu fft;
+            fft.set_fused_plan(fused);
+            fft.initialize(make_input(shape[0], shape[1]), "estimate", shape[1]);
+            const vector_2d out = fft.fft_2d_r2c();
+            INFO("nx " << shape[0] << " ny " << shape[1] << (fused ? " fused" : " separate plans"));
+            CHECK(max_error_vs_reference(out, shape[0], shape[1]) < 1e-9);
+            for (const char *key : { "h2d", "first_fftw", "second_fftw", "d2h", "total", "plan" })
+            {
+                CHECK(fft.get_measurement(key) >= 0.0);
+            }
         }
     }
     // the device resident steps

@@ -100,6 +100,39 @@ void r2c_many::execute(double *in, cufftDoubleComplex *out)
     HPXFFT_CUFFT_CHECK(cufftExecD2Z(handle_, reinterpret_cast<cufftDoubleReal *>(in), out));
 }
 
+void r2c_nd::plan(const int rank, const int *dims, cudaStream_t stream)
+{
+    destroy();
+    HPXFFT_CUFFT_CHECK(cufftCreate(&handle_));
+    planned_ = true;
+    HPXFFT_CUFFT_CHECK(cufftSetAutoAllocation(handle_, 0));
+    long long ldims[3] = { dims[0], rank > 1 ? dims[1] : 1, rank > 2 ? dims[2] : 1 };
+    std::size_t work = 0;
+    // default (packed) layout: an in-place transform then expects the padded last dimension
+    HPXFFT_CUFFT_CHECK(cufftMakePlanMany64(handle_, rank, ldims, nullptr, 1, 0, nullptr, 1, 0, CUFFT_D2Z, 1, &work));
+    work_size_ = work;
+    stream_ = stream;
+    HPXFFT_CUFFT_CHECK(cufftSetStream(handle_, stream));
+    double points = 1.0;
+    for (int i = 0; i < rank; ++i)
+    {
+        points *= dims[i];
+    }
+    flops_ = 2.5 * points * std::log2(points);
+    std::snprintf(description_,
+                  sizeof(description_),
+                  "cuFFT D2Z rank %d plan: %d x %d x %d",
+                  rank,
+                  dims[0],
+                  rank > 1 ? dims[1] : 1,
+                  rank > 2 ? dims[2] : 1);
+}
+
+void r2c_nd::execute(double *in, cufftDoubleComplex *out)
+{
+    HPXFFT_CUFFT_CHECK(cufftExecD2Z(handle_, reinterpret_cast<cufftDoubleReal *>(in), out));
+}
+
 void c2c_many::plan(
     const int n, const int howmany, const int stride, const int dist, const direction dir, cudaStream_t stream)
 {

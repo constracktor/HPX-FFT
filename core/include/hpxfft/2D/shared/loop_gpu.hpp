@@ -28,6 +28,10 @@ struct loop_gpu
 
     loop_gpu() = default;
 
+    // true (default): one fused cuFFT 2D plan (the speed of cufftPlan2d; first_fftw is the whole transform, second_fftw
+    // is 0); false: separate batched plans of the rows and of the columns. Call it before initialize.
+    void set_fused_plan(bool fused) { fused_ = fused; }
+
     // ny: number of real values per row; 0 derives it from the row length as 2 * (n_col / 2 - 1).
     // device: CUDA device (-1: the current one). PLAN_FLAG is accepted for parity with the CPU classes; cuFFT plans
     // are not tuned by measuring.
@@ -58,6 +62,7 @@ struct loop_gpu
     int device_ = -1;
     // order matters: the stream outlives the buffers and plans that were enqueued on it
     hpxfft::util::cuda_stream stream_;
+    hpxfft::util::cufft_adapter::r2c_nd fft_nd_;
     hpxfft::util::cufft_adapter::r2c_many fft_r2c_;
     hpxfft::util::cufft_adapter::c2c_many fft_c2c_;
     hpxfft::util::device_buffer<char> work_area_;
@@ -66,6 +71,7 @@ struct loop_gpu
     hpxfft::util::cuda_event ev_start_, ev_h2d_, ev_first_, ev_second_, ev_d2h_;
     std::map<std::string, real> measurements_;
     std::optional<hpx::cuda::experimental::enable_user_polling> polling_;
+    bool fused_ = true;
     bool ready_ = false;
     bool uploaded_ = false;
     bool transformed_ = false;

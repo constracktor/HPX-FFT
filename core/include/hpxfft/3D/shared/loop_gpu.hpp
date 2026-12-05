@@ -26,6 +26,10 @@ struct loop_gpu
 
     loop_gpu() = default;
 
+    // true (default): one fused cuFFT 3D plan (first_fftw is the whole transform, second_fftw and third_fftw are 0);
+    // false: separate batched plans of z, y and x. Call it before initialize.
+    void set_fused_plan(bool fused) { fused_ = fused; }
+
     // nz: number of real values per row; 0 derives it from the row length as 2 * (n_z / 2 - 1).
     // device: CUDA device (-1: the current one). PLAN_FLAG is accepted for parity with the CPU classes.
     void initialize(vector_3d values_vec, const std::string PLAN_FLAG, const std::size_t nz = 0, const int device = -1);
@@ -43,6 +47,7 @@ struct loop_gpu
     int device_ = -1;
     // order matters: the stream outlives the buffers and plans enqueued on it
     hpxfft::util::cuda_stream stream_;
+    hpxfft::util::cufft_adapter::r2c_nd fft_nd_;
     hpxfft::util::cufft_adapter::r2c_many fft_z_;
     hpxfft::util::cufft_adapter::c2c_many fft_y_, fft_x_;
     hpxfft::util::device_buffer<char> work_area_;
@@ -51,6 +56,7 @@ struct loop_gpu
     hpxfft::util::cuda_event ev_start_, ev_h2d_, ev_z_, ev_y_, ev_x_, ev_d2h_;
     std::map<std::string, real> measurements_;
     std::optional<hpx::cuda::experimental::enable_user_polling> polling_;
+    bool fused_ = true;
     bool ready_ = false;
 };
 }  // namespace hpxfft::fft3D::shared

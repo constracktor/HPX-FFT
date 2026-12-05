@@ -18,43 +18,47 @@ int entrypoint(int, char **)
     const std::size_t shapes[][3] = { { 4, 6, 10 }, { 5, 7, 9 }, { 6, 5, 8 }, { 1, 6, 6 }, { 7, 1, 6 }, { 9, 10, 12 } };
     for (const auto &shape : shapes)
     {
-        const std::size_t nx = shape[0], ny = shape[1], nz = shape[2], dcz = nz / 2 + 1;
-        vector_3d input(nx, ny, 2 * dcz, 0.0);
-        for (std::size_t x = 0; x < nx; ++x)
+        for (const bool fused : { true, false })
         {
-            for (std::size_t y = 0; y < ny; ++y)
+            const std::size_t nx = shape[0], ny = shape[1], nz = shape[2], dcz = nz / 2 + 1;
+            vector_3d input(nx, ny, 2 * dcz, 0.0);
+            for (std::size_t x = 0; x < nx; ++x)
             {
-                for (std::size_t z = 0; z < nz; ++z)
+                for (std::size_t y = 0; y < ny; ++y)
                 {
-                    input(x, y, z) = reference::input_value(x, y, z);
+                    for (std::size_t z = 0; z < nz; ++z)
+                    {
+                        input(x, y, z) = reference::input_value(x, y, z);
+                    }
                 }
             }
-        }
-        reference::rfft3 ref(nx, ny, nz);
-        loop_gpu fft;
-        fft.initialize(std::move(input), "estimate", nz);
-        const vector_3d out = fft.fft_3d_r2c();
-        double max_error = 0.0;
-        for (std::size_t x = 0; x < nx; ++x)
-        {
-            for (std::size_t y = 0; y < ny; ++y)
+            reference::rfft3 ref(nx, ny, nz);
+            loop_gpu fft;
+            fft.set_fused_plan(fused);
+            fft.initialize(std::move(input), "estimate", nz);
+            const vector_3d out = fft.fft_3d_r2c();
+            double max_error = 0.0;
+            for (std::size_t x = 0; x < nx; ++x)
             {
-                for (std::size_t z = 0; z < dcz; ++z)
+                for (std::size_t y = 0; y < ny; ++y)
                 {
-                    max_error = std::max(max_error,
-                                         std::abs(reference::cplx(out(x, y, 2 * z), out(x, y, 2 * z + 1))
-                                                  - ref.at(x, y, z)));
+                    for (std::size_t z = 0; z < dcz; ++z)
+                    {
+                        max_error = std::max(
+                            max_error,
+                            std::abs(reference::cplx(out(x, y, 2 * z), out(x, y, 2 * z + 1)) - ref.at(x, y, z)));
+                    }
                 }
             }
+            INFO("shape " << nx << "x" << ny << "x" << nz << (fused ? " fused" : " separate plans"));
+            CHECK(max_error < 1e-9);
+            for (const char *key : { "h2d", "first_fftw", "second_fftw", "third_fftw", "d2h", "total", "plan" })
+            {
+                CHECK(fft.get_measurement(key) >= 0.0);
+            }
+            // one transform per initialize
+            CHECK_THROWS_AS(fft.fft_3d_r2c(), std::logic_error);
         }
-        INFO("shape " << nx << "x" << ny << "x" << nz);
-        CHECK(max_error < 1e-9);
-        for (const char *key : { "h2d", "first_fftw", "second_fftw", "third_fftw", "d2h", "total", "plan" })
-        {
-            CHECK(fft.get_measurement(key) >= 0.0);
-        }
-        // one transform per initialize
-        CHECK_THROWS_AS(fft.fft_3d_r2c(), std::logic_error);
     }
     {
         loop_gpu fft;
