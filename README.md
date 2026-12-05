@@ -62,6 +62,52 @@ use the installed library in `install/lib64` (buran, nasrin); elsewhere
 Submitted with `sbatch`, the scripts write their logs to the submit directory (`output_compile*_<jobid>.log` and
 `output_error_compile*_<jobid>.log`).
 
+## GPU support (cuFFT)
+
+The 2D real-to-complex FFT also runs on NVIDIA GPUs (`HPXFFT_WITH_CUDA=ON`): cuFFT does the 1D transforms as batched
+plans (one plan for all rows, one strided plan for all columns, no transpose on one GPU), CUDA kernels pack and
+transpose the data, and the GPUs of the localities (one GPU per locality) exchange `hpx::thrust::device_vector` rows
+over HPX parcels. The classes are `hpxfft::fft2D::shared::loop_gpu` (one GPU; host in/out, or the device resident
+`upload()` / `fft_2d_r2c_device()` / `download()`) and `hpxfft::fft2D::distributed::loop_gpu` (`initialize` takes
+`"p2p"` or `"all_to_all"` as COMM_FLAG). They keep the data layout and the uneven y blocks of the CPU classes.
+
+HPX has no GPU specific collectives. What it has since HPX master (2.1) is the serialization of
+`hpx::thrust::device_vector` (parcels carry device memory: directly with a CUDA-aware MPI parcelport or a device
+conduit, otherwise staged through pinned host memory by HPX itself). The distributed class builds on that:
+
+- `p2p` (default): every locality sends one block to each other locality over a channel communicator
+  (`hpx::collectives::set` / `get` of a `device_vector`) and unpacks each block as soon as it arrives, on a stream of its
+  own, so unpacking overlaps the transfers of the other blocks. It works for any number of localities.
+- `all_to_all`: `hpx::collectives::all_to_all` with device rows and a pairwise threshold of 0, for comparison. HPX routes
+  an all_to_all of fewer than three sites through a root, so it is only accepted for three or more localities.
+
+Requirements: CUDA 12.4 or newer (12.8 tested; nvcc 13 aborts on HPX archives), and an HPX built with
+`HPX_WITH_CUDA=ON` and `HPX_WITH_THRUST=ON` from a master that has the thrust serialization, e.g. the master of
+2026-12-02 (`e162ab710c03e5d32c34a08bb0a058196ac1cba9`; later masters with the nvcc problem of
+`task_size_chunk_size.hpp` need a patched header). For direct device-to-device transfers add
+`HPX_WITH_PARCELPORT_CUDA_SUPPORT=ON` (CUDA-aware Open MPI/MPICH) or a device conduit
+(`HPX_WITH_DEVICE_CONDUIT_UCX=ON` / `HPX_WITH_DEVICE_CONDUIT_NCCL=ON`). The spack environment
+`spack-repo/environments/hpxfft_gpu_a100.yaml` and the variants `thrust`, `cuda_parcelport` and `device_conduit` of the
+hpx package describe that setup.
+
+- `compile_gpu.sh`: builds the library with the cuFFT backend in `build_gpu/` and installs it to `install_gpu/`; the
+  environment variables `HPX_DIR`, `CUDA_HOME`, `CUDA_ARCHITECTURES` and `CUDA_HOST_COMPILER` select HPX and CUDA.
+- Examples (built when the installed library has the backend): `hpxfft_shared_loop_gpu_2d`,
+  `hpxfft_distributed_loop_gpu_2d` (`--run=p2p|all_to_all --device=<n>`), and the plain cuFFT reference
+  `examples/cufft/cufft_2d.cu`. Start one locality per GPU, e.g.
+  `srun --mpi=pmix -n 4 --gpus-per-task=1 --gpu-bind=single:1 hpxfft_distributed_loop_gpu_2d --nx=16384 --ny=16384`.
+  Transports: `--hpx:ini=hpx.parcel.mpi.device_memory=1|0`, `--hpx:ini=hpx.parcel.device_conduit=ucx|nccl`.
+- Tests: `ctest -L gpu` (they skip themselves without a CUDA device); the multi-locality ones are
+  `gpu_dist_*` (run on 1 to 4 localities, sharing the GPUs of the node if it has fewer).
+- Benchmarks: `benchmark/gpu_benchmark.sh shared` and `gpu_benchmark.sh strong|weak p2p|all_to_all
+  mpi_device|mpi_staged|tcp|ucx|nccl` (environment `PARTITION`, `GPUS_PER_NODE`, `BASE_POW`, `GPU_POW`).
+- `spike/dv_exchange.cu` measures the exchange of `device_vector` rows between localities (bandwidth, content, device of
+  the received memory) for the per-peer channel and for `all_to_all`.
+
+Limitations: double precision only; 2D only (no 3D GPU variant yet); the scatter and agas variants have no GPU version;
+the received rows of an exchange must lie on the GPU of the receiving locality (use one visible GPU per locality, i.e.
+`--gpu-bind=single:1`; otherwise the class copies them over peer to peer).
+
 ## Problem Sizes
 
 The size of the real input is `nx x ny x nz` (3D) or `nx x ny` (2D); even and odd sizes are supported. Every row of the last dimension holds `2 * (nz / 2 + 1)` doubles, of which the first `nz` are the real input. Pass `nz` (3D) or `ny` (2D) as last argument of `initialize`; without it the size is derived from the row length and assumed to be even.
