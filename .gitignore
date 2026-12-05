@@ -29,3 +29,5 @@ __pycache__/
 /spike/scaling/raw_*/
 /spike/*.log
 /spike/scaling/work_*/
+/spike/nsys/*.nsys-rep
+/spike/nsys/*.sqlite
