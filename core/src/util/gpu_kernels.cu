@@ -18,24 +18,33 @@ __global__ void transpose_kernel(const double2 *__restrict__ in,
     // +1 column: no bank conflicts on the transposed read
     __shared__ double2 buf[tile][tile + 1];
     const std::size_t c0 = std::size_t(blockIdx.x) * tile;
-    const std::size_t r0 = std::size_t(blockIdx.y) * tile;
-    for (int j = 0; j < tile; j += block_rows)
+    // the tiles of rows are strided over the blocks in y (gridDim.y is at most 65535): one pass unless there are more
+    // row tiles than that
+    for (std::size_t r0 = std::size_t(blockIdx.y) * tile; r0 < rows; r0 += std::size_t(gridDim.y) * tile)
     {
-        const std::size_t r = r0 + threadIdx.y + j;
-        const std::size_t c = c0 + threadIdx.x;
-        if (r < rows && c < cols)
+        if (r0 != std::size_t(blockIdx.y) * tile)
         {
-            buf[threadIdx.y + j][threadIdx.x] = in[r * ld_in + c];
+            // the previous tile was read out of the buffer by all threads (the condition is uniform in the block)
+            __syncthreads();
         }
-    }
-    __syncthreads();
-    for (int j = 0; j < tile; j += block_rows)
-    {
-        const std::size_t c = c0 + threadIdx.y + j;
-        const std::size_t r = r0 + threadIdx.x;
-        if (r < rows && c < cols)
+        for (int j = 0; j < tile; j += block_rows)
         {
-            out[c * ld_out + r] = buf[threadIdx.x][threadIdx.y + j];
+            const std::size_t r = r0 + threadIdx.y + j;
+            const std::size_t c = c0 + threadIdx.x;
+            if (r < rows && c < cols)
+            {
+                buf[threadIdx.y + j][threadIdx.x] = in[r * ld_in + c];
+            }
+        }
+        __syncthreads();
+        for (int j = 0; j < tile; j += block_rows)
+        {
+            const std::size_t c = c0 + threadIdx.y + j;
+            const std::size_t r = r0 + threadIdx.x;
+            if (r < rows && c < cols)
+            {
+                out[c * ld_out + r] = buf[threadIdx.x][threadIdx.y + j];
+            }
         }
     }
 }
@@ -81,7 +90,10 @@ void transpose_complex(const double2 *in,
         return;
     }
     const dim3 block(tile, block_rows);
-    const dim3 grid(static_cast<unsigned>((cols + tile - 1) / tile), static_cast<unsigned>((rows + tile - 1) / tile));
+    // gridDim.y is limited to 65535 blocks (2^31 - 1 in x): above that the kernel loops over the row tiles
+    constexpr std::size_t max_grid_y = 65'535;
+    const dim3 grid(static_cast<unsigned>((cols + tile - 1) / tile),
+                    static_cast<unsigned>(std::min<std::size_t>((rows + tile - 1) / tile, max_grid_y)));
     transpose_kernel<<<grid, block, 0, stream>>>(in, ld_in, out, ld_out, rows, cols);
     HPXFFT_CUDA_CHECK(cudaGetLastError());
 }

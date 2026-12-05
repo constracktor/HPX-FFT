@@ -77,6 +77,36 @@ TEST_CASE("gpu transpose_complex matches the host transpose", "[gpu][kernels]")
     HPXFFT_CUDA_CHECK(cudaStreamDestroy(stream));
 }
 
+TEST_CASE("gpu transpose_complex handles more row tiles than the grid has blocks in y", "[gpu][kernels]")
+{
+    HPXFFT_REQUIRE_CUDA_DEVICE();
+    cudaStream_t stream;
+    HPXFFT_CUDA_CHECK(cudaStreamCreate(&stream));
+    // 71875 tiles of 32 rows: more than the 65535 blocks a grid can have in y
+    const std::size_t rows = 2'300'000, cols = 3;
+    std::size_t wrong = 0;
+    {  // the device buffers must be freed before the stream is destroyed
+        host_matrix in(rows, cols);
+        std::vector<double2> result(cols * rows, make_double2(-1.0, -1.0));
+        hpxfft::util::device_buffer<double2> d_in(in.v.size(), stream), d_out(result.size(), stream);
+        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(d_in.data(), in.v.data(), d_in.bytes(), cudaMemcpyHostToDevice, stream));
+        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(d_out.data(), result.data(), d_out.bytes(), cudaMemcpyHostToDevice, stream));
+        hpxfft::util::gpu::transpose_complex(d_in.data(), cols, d_out.data(), rows, rows, cols, stream);
+        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(result.data(), d_out.data(), d_out.bytes(), cudaMemcpyDeviceToHost, stream));
+        HPXFFT_CUDA_CHECK(cudaStreamSynchronize(stream));
+        for (std::size_t c = 0; c < cols; ++c)
+        {
+            for (std::size_t r = 0; r < rows; ++r)
+            {
+                const double2 e = in.v[r * cols + c], g = result[c * rows + r];
+                wrong += (e.x != g.x || e.y != g.y);
+            }
+        }
+    }
+    CHECK(wrong == 0);
+    HPXFFT_CUDA_CHECK(cudaStreamDestroy(stream));
+}
+
 TEST_CASE("gpu copy_block copies a sub-matrix between different leading dimensions", "[gpu][kernels]")
 {
     HPXFFT_REQUIRE_CUDA_DEVICE();
