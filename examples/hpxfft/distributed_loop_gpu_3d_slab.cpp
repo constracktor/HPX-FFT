@@ -39,11 +39,41 @@ int hpx_main(hpx::program_options::variables_map &vm)
     }
     hpxfft::fft3D::distributed::slab_gpu fft_computer;
     fft_computer.set_transposed_output(transposed_out);
+    // --repeat > 1: initialize and transform several times in this process (the first transport setup, e.g. the
+    // communicators of the NCCL conduit, then only costs the first iteration); every iteration is printed as
+    // "iteration;<i>;<total>;<h2d>;<d2h>" (seconds)
+    const std::size_t repeat = vm["repeat"].as<std::size_t>();
     auto start_total = t.now();
-    fft_computer.initialize(std::move(values), run_flag, "estimate", nz, device);
-    auto stop_init = t.now();
-    values = fft_computer.fft_3d_r2c();
-    auto stop_total = t.now();
+    auto stop_init = start_total;
+    auto stop_total = start_total;
+    for (std::size_t iteration = 0; iteration < repeat; ++iteration)
+    {
+        if (iteration > 0)
+        {
+            values = hpxfft::fft3D::distributed::slab_gpu::vector_3d(
+                nxl, ny, 2 * dcz, hpxfft::fft3D::distributed::slab_gpu::vector_3d::uninitialized);
+            for (std::size_t i = 0; i < nxl; ++i)
+            {
+                for (std::size_t j = 0; j < ny; ++j)
+                {
+                    for (std::size_t k = 0; k < 2 * dcz; ++k)
+                    {
+                        values(i, j, k) = k < nz ? double(k) : 0.0;
+                    }
+                }
+            }
+        }
+        start_total = t.now();
+        fft_computer.initialize(std::move(values), run_flag, "estimate", nz, device);
+        stop_init = t.now();
+        values = fft_computer.fft_3d_r2c();
+        stop_total = t.now();
+        if (repeat > 1)
+        {
+            std::cout << "iteration;" << iteration << ";" << fft_computer.get_measurement("total") << ";"
+                      << fft_computer.get_measurement("h2d") << ";" << fft_computer.get_measurement("d2h") << std::endl;
+        }
+    }
     const auto total = stop_total - start_total, init = stop_init - start_total;
     const char *keys[] = { "total",      "h2d",          "first_fftw",  "second_fftw", "first_split", "first_comm",
                            "third_fftw", "second_split", "second_comm", "d2h",         "plan",        "plan_flops" };
@@ -90,6 +120,7 @@ int main(int argc, char *argv[])
         value<std::string>()->default_value("p2p"),
         "Exchange of the GPUs: p2p (default) or all_to_all (>= 3 localities)")(
         "device", value<int>()->default_value(-1), "CUDA device (default: SLURM_LOCALID modulo the devices)")(
+        "repeat", value<std::size_t>()->default_value(1), "Initialize and transform this many times (default: 1)")(
         "header", value<bool>()->default_value(0), "Write runtime file header")(
         "transposed_out",
         value<bool>()->default_value(0),

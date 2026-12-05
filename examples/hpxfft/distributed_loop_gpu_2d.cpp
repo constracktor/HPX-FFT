@@ -43,11 +43,38 @@ int hpx_main(hpx::program_options::variables_map &vm)
 
     hpxfft::fft2D::distributed::loop_gpu fft_computer;
     fft_computer.set_transposed_output(transposed_out);
+    // --repeat > 1: initialize and transform several times in this process (the first transport setup, e.g. the
+    // communicators of the NCCL conduit, then only costs the first iteration); every iteration is printed as
+    // "iteration;<i>;<total>;<h2d>;<d2h>" (seconds)
+    const std::size_t repeat = vm["repeat"].as<std::size_t>();
     auto start_total = t.now();
-    fft_computer.initialize(std::move(values_vec), run_flag, plan_flag, dim_r_y, device);
-    auto stop_init = t.now();
-    values_vec = fft_computer.fft_2d_r2c();
-    auto stop_total = t.now();
+    auto stop_init = start_total;
+    auto stop_total = start_total;
+    for (std::size_t iteration = 0; iteration < repeat; ++iteration)
+    {
+        if (iteration > 0)
+        {
+            values_vec = hpxfft::fft2D::distributed::loop_gpu::vector_2d(
+                n_x_local, 2 * dim_c_y, hpxfft::fft2D::distributed::loop_gpu::vector_2d::uninitialized);
+            for (std::size_t i = 0; i < n_x_local; ++i)
+            {
+                for (std::size_t j = 0; j < 2 * dim_c_y; ++j)
+                {
+                    values_vec(i, j) = j < dim_r_y ? double(j) : 0.0;
+                }
+            }
+        }
+        start_total = t.now();
+        fft_computer.initialize(std::move(values_vec), run_flag, plan_flag, dim_r_y, device);
+        stop_init = t.now();
+        values_vec = fft_computer.fft_2d_r2c();
+        stop_total = t.now();
+        if (repeat > 1)
+        {
+            std::cout << "iteration;" << iteration << ";" << fft_computer.get_measurement("total") << ";"
+                      << fft_computer.get_measurement("h2d") << ";" << fft_computer.get_measurement("d2h") << std::endl;
+        }
+    }
     if (print_result)
     {
         hpxfft::util::print_vector_2d(values_vec);
@@ -103,6 +130,7 @@ int main(int argc, char *argv[])
         value<std::string>()->default_value("p2p"),
         "Exchange of the GPUs: p2p (default) or all_to_all (needs at least three localities)")(
         "device", value<int>()->default_value(-1), "CUDA device (default: SLURM_LOCALID modulo the devices)")(
+        "repeat", value<std::size_t>()->default_value(1), "Initialize and transform this many times (default: 1)")(
         "header", value<bool>()->default_value(0), "Write runtime file header")(
         "transposed_out",
         value<bool>()->default_value(0),
