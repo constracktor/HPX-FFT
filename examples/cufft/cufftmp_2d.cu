@@ -1,11 +1,12 @@
-// Distributed 2D FFT with NVIDIA's cuFFTMp (one GPU per MPI rank, slab decomposition, data stays on the GPUs): the GPU
-// counterpart of the FFTW MPI references, to compare with hpxfft_distributed_loop_gpu_2d. The default is a double
-// precision complex-to-complex transform in the in-place descriptor format; with the real-to-complex plans (4th
-// argument r2c or r2c32) cufftXtExecDescriptor fails with CUFFT_INTERNAL_ERROR in the environment this was developed in
-// (cuFFTMp 11.4.0.6 wheel). A unit impulse is transformed once and the result is checked (c2c only); the timing then
-// repeats the transform. Usage: mpiexec -n P cufftmp_2d <nx> <ny> [iterations] [c2c|r2c|r2c32] [inplace|distributed];
-// needs NVSHMEM (NVSHMEM_BOOTSTRAP=MPI, its library directory in LD_LIBRARY_PATH); all ranks must see all GPUs of the
-// node. Prints, on rank 0, a CSV line per iteration: nx;ny;ranks;iteration;fft (s, GPU events, slowest rank).
+// Distributed 2D (or 3D) FFT with NVIDIA's cuFFTMp (one GPU per MPI rank, slab decomposition, data stays on the GPUs): the GPU
+// counterpart of the FFTW MPI references, to compare with the hpxfft GPU classes. Double precision complex-to-complex (c2c, the
+// default) or real-to-complex (r2c; r2c32: single precision). cuFFTMp reports every misuse as CUFFT_INTERNAL_ERROR; what it needs
+// here: a user stream (cufftSetStream), the in-place descriptor format, for the 2D r2c the subformats INPLACE / INPLACE_SHUFFLED set
+// before the plan is made, and the descriptor's subFormat restored before each repeated 2D r2c. A unit impulse is transformed once
+// and the result checked; the timing then repeats the transform.
+// Usage: mpiexec -n P cufftmp_2d <nx> <ny> [iterations] [c2c|r2c|r2c32] [inplace|distributed] [nz: a 3D transform nx x ny x nz];
+// needs NVSHMEM (NVSHMEM_BOOTSTRAP=MPI, its library directory in LD_LIBRARY_PATH); all ranks must see all GPUs of the node.
+// Prints, on rank 0, a CSV line per iteration: nx;ny;ranks;iteration;fft (s, GPU events, slowest rank).
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
