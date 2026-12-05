@@ -1,6 +1,7 @@
 #include "../../include/hpxfft/util/gpu_kernels.hpp"
 
 #include "../../include/hpxfft/util/cuda_check.hpp"
+#include <algorithm>
 
 namespace
 {
@@ -36,6 +37,31 @@ __global__ void transpose_kernel(const double2 *__restrict__ in,
         {
             out[c * ld_out + r] = buf[threadIdx.x][threadIdx.y + j];
         }
+    }
+}
+
+__global__ void copy_box3d_kernel(
+    const double2 *__restrict__ in,
+    const std::size_t is0,
+    const std::size_t is1,
+    const std::size_t is2,
+    double2 *__restrict__ out,
+    const std::size_t os0,
+    const std::size_t os1,
+    const std::size_t os2,
+    const std::size_t n0,
+    const std::size_t n1,
+    const std::size_t n2)
+{
+    const std::size_t total = n0 * n1 * n2;
+    for (std::size_t i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < total;
+         i += std::size_t(gridDim.x) * blockDim.x)
+    {
+        const std::size_t i2 = i % n2;
+        const std::size_t rest = i / n2;
+        const std::size_t i1 = rest % n1;
+        const std::size_t i0 = rest / n1;
+        out[i0 * os0 + i1 * os1 + i2 * os2] = in[i0 * is0 + i1 * is1 + i2 * is2];
     }
 }
 }  // namespace
@@ -81,5 +107,29 @@ void copy_block(const double2 *src,
         rows,
         cudaMemcpyDeviceToDevice,
         stream));
+}
+
+void copy_box3d(const double2 *in,
+                const std::size_t is0,
+                const std::size_t is1,
+                const std::size_t is2,
+                double2 *out,
+                const std::size_t os0,
+                const std::size_t os1,
+                const std::size_t os2,
+                const std::size_t n0,
+                const std::size_t n1,
+                const std::size_t n2,
+                cudaStream_t stream)
+{
+    const std::size_t total = n0 * n1 * n2;
+    if (total == 0)
+    {
+        return;
+    }
+    const unsigned block = 256;
+    const unsigned grid = static_cast<unsigned>(std::min<std::size_t>((total + block - 1) / block, 65'535u * 8u));
+    copy_box3d_kernel<<<grid, block, 0, stream>>>(in, is0, is1, is2, out, os0, os1, os2, n0, n1, n2);
+    HPXFFT_CUDA_CHECK(cudaGetLastError());
 }
 }  // namespace hpxfft::util::gpu

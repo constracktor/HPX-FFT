@@ -30,5 +30,21 @@ void copy_block(const double2 *src,
                 std::size_t rows,
                 std::size_t cols,
                 cudaStream_t stream);
+
+// Strided copy of a box of n0 x n1 x n2 complex values: out[i0 * os0 + i1 * os1 + i2 * os2] = in[i0 * is0 + i1 * is1 +
+// i2 * is2] (strides in complex values). The general permutation of the 3D pencil exchanges; make i2 the dimension that
+// is contiguous in the input (the reads then coalesce).
+void copy_box3d(const double2 *in,
+                std::size_t is0,
+                std::size_t is1,
+                std::size_t is2,
+                double2 *out,
+                std::size_t os0,
+                std::size_t os1,
+                std::size_t os2,
+                std::size_t n0,
+                std::size_t n1,
+                std::size_t n2,
+                cudaStream_t stream);
 }  // namespace hpxfft::util::gpu
 #endif  // hpxfft_util_gpu_kernels_H_INCLUDED

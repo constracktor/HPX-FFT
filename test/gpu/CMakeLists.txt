@@ -9,7 +9,7 @@ endforeach()
 
 # the distributed GPU loops on several localities (one process per locality, one
 # GPU each when the node has enough GPUs, otherwise the localities share them)
-foreach(name distributed_gpu_2d distributed_gpu_3d)
+foreach(name distributed_gpu_2d distributed_gpu_3d distributed_gpu_3d_pencil)
   add_executable(test_${name} test_${name}.cpp)
   target_link_libraries(
     test_${name}
@@ -146,6 +146,59 @@ add_gpu_distributed_test(
   2
   --nx=8
   --ny=6
+  --nz=10
+  --run=all_to_all
+  --expect_throw=1)
+
+# 3D pencil on 1, 4, 9 localities (q = 1, 2, 3 per direction), case "nx,ny,nz":
+# nx and ny divisible by q, uneven z blocks
+foreach(l 1 4 9)
+  foreach(case "12,12,10" "12,12,8" "12,12,13" "12,12,4")
+    string(REPLACE "," ";" dims ${case})
+    list(GET dims 0 nx)
+    list(GET dims 1 ny)
+    list(GET dims 2 nz)
+    foreach(tr 0 1)
+      add_gpu_distributed_test(
+        gpu_dist_3d_pencil_L${l}_${nx}x${ny}x${nz}_p2p_t${tr}
+        test_distributed_gpu_3d_pencil
+        ${l}
+        --nx=${nx}
+        --ny=${ny}
+        --nz=${nz}
+        --run=p2p
+        --transposed=${tr})
+    endforeach()
+  endforeach()
+endforeach()
+# all_to_all within the groups needs q >= 3 (9 localities)
+foreach(tr 0 1)
+  add_gpu_distributed_test(
+    gpu_dist_3d_pencil_L9_12x12x10_all_to_all_t${tr}
+    test_distributed_gpu_3d_pencil
+    9
+    --nx=12
+    --ny=12
+    --nz=10
+    --run=all_to_all
+    --transposed=${tr})
+endforeach()
+# rejected on every locality: not a square number of localities, all_to_all with
+# q < 3
+add_gpu_distributed_test(
+  gpu_dist_3d_pencil_reject_not_square
+  test_distributed_gpu_3d_pencil
+  2
+  --nx=8
+  --ny=8
+  --nz=10
+  --expect_throw=1)
+add_gpu_distributed_test(
+  gpu_dist_3d_pencil_reject_all_to_all_L4
+  test_distributed_gpu_3d_pencil
+  4
+  --nx=8
+  --ny=8
   --nz=10
   --run=all_to_all
   --expect_throw=1)

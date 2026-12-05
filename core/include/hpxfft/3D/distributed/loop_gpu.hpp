@@ -60,5 +60,54 @@ struct slab_gpu
     std::unique_ptr<impl> impl_;
     bool transposed_out_ = false;
 };
+
+// Distributed 3D real-to-complex FFT with pencil decomposition and one GPU per locality: the P = q * q localities form
+// a q x q grid (position (me / q, me % q) in x and y), every locality holds n_x_local x n_y_local x 2 * (nz / 2 + 1)
+// doubles (the layout of the CPU class loop::pencil). cuFFT does the batched transforms in z, y and x, and the GPUs
+// exchange blocks as hpx::thrust::device_vector rows within the two groups of q localities (same x position, same y
+// position). The result is in the input layout, or with set_transposed_output(true) in (y_local, z_local, x) with y
+// offset pos_x * n_y_local and z offset local_z_offset(), like the CPU class. Lives in a CUDA translation unit
+// (pencil_gpu.cu).
+struct pencil_gpu
+{
+  public:
+    using vector_3d = hpxfft::util::vector_3d<real>;
+
+    pencil_gpu();
+    ~pencil_gpu();
+    pencil_gpu(pencil_gpu &&) noexcept;
+    pencil_gpu &operator=(pencil_gpu &&) noexcept;
+    pencil_gpu(const pencil_gpu &) = delete;
+    pencil_gpu &operator=(const pencil_gpu &) = delete;
+
+    // COMM_FLAG: "p2p" or "all_to_all" (the latter only for q >= 3, i.e. 9 or more localities). The number of
+    // localities must be a square number. Collective.
+    void initialize(vector_3d values_vec,
+                    const std::string COMM_FLAG,
+                    const std::string PLAN_FLAG,
+                    const std::size_t nz = 0,
+                    const int device = -1);
+
+    // Host in, host out; one transform per initialize. Collective.
+    vector_3d fft_3d_r2c();
+
+    // Skip the two exchanges back to the original layout. Call it before initialize.
+    void set_transposed_output(bool transposed_out) { transposed_out_ = transposed_out; }
+
+    // keys: plan, plan_flops, h2d, first_fftw (z), first_comm, second_fftw (y), second_comm, third_fftw (x),
+    // third_comm, fourth_comm (the two exchanges back, 0 with transposed output), d2h, total
+    real get_measurement(const std::string &name) const;
+
+    // blocks of the transposed output (y_local, z_local, x): valid after initialize
+    std::size_t local_z_count() const;
+    std::size_t local_z_offset() const;
+    std::size_t local_y_count() const;
+    std::size_t local_y_offset() const;
+
+  private:
+    struct impl;
+    std::unique_ptr<impl> impl_;
+    bool transposed_out_ = false;
+};
 }  // namespace hpxfft::fft3D::distributed
 #endif  // hpxfft_distributed_loop_gpu_3D_H_INCLUDED
