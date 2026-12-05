@@ -64,12 +64,16 @@ Submitted with `sbatch`, the scripts write their logs to the submit directory (`
 
 ## GPU support (cuFFT)
 
-The 2D real-to-complex FFT also runs on NVIDIA GPUs (`HPXFFT_WITH_CUDA=ON`): cuFFT does the 1D transforms as batched
-plans (one plan for all rows, one strided plan for all columns, no transpose on one GPU), CUDA kernels pack and
-transpose the data, and the GPUs of the localities (one GPU per locality) exchange `hpx::thrust::device_vector` rows
-over HPX parcels. The classes are `hpxfft::fft2D::shared::loop_gpu` (one GPU; host in/out, or the device resident
-`upload()` / `fft_2d_r2c_device()` / `download()`) and `hpxfft::fft2D::distributed::loop_gpu` (`initialize` takes
-`"p2p"` or `"all_to_all"` as COMM_FLAG). They keep the data layout and the uneven y blocks of the CPU classes.
+The real-to-complex FFTs also run on NVIDIA GPUs (`HPXFFT_WITH_CUDA=ON`): cuFFT does the 1D transforms as batched
+plans (strided plans on the columns, no transpose on one GPU), CUDA kernels pack and transpose the data, and the GPUs of
+the localities (one GPU per locality) exchange `hpx::thrust::device_vector` rows over HPX parcels. The classes keep the
+data layouts and the uneven blocks of the CPU classes:
+
+- `hpxfft::fft2D::shared::loop_gpu` and `hpxfft::fft3D::shared::loop_gpu`: one GPU, host in/out (2D also has the device
+  resident `upload()` / `fft_2d_r2c_device()` / `download()`).
+- `hpxfft::fft2D::distributed::loop_gpu`, `hpxfft::fft3D::distributed::slab_gpu` and
+  `hpxfft::fft3D::distributed::pencil_gpu`: one GPU per locality; `initialize` takes `"p2p"` or `"all_to_all"` as
+  COMM_FLAG, and the transposed output (`set_transposed_output`) skips the exchanges back.
 
 HPX has no GPU specific collectives. What it has since HPX master (2.1) is the serialization of
 `hpx::thrust::device_vector` (parcels carry device memory: directly with a CUDA-aware MPI parcelport or a device
@@ -92,9 +96,9 @@ hpx package describe that setup.
 
 - `compile_gpu.sh`: builds the library with the cuFFT backend in `build_gpu/` and installs it to `install_gpu/`; the
   environment variables `HPX_DIR`, `CUDA_HOME`, `CUDA_ARCHITECTURES` and `CUDA_HOST_COMPILER` select HPX and CUDA.
-- Examples (built when the installed library has the backend): `hpxfft_shared_loop_gpu_2d`,
-  `hpxfft_distributed_loop_gpu_2d` (`--run=p2p|all_to_all --device=<n>`), and the plain cuFFT reference
-  `examples/cufft/cufft_2d.cu`. Start one locality per GPU, e.g.
+- Examples (built when the installed library has the backend): `hpxfft_shared_loop_gpu_{2d,3d}`,
+  `hpxfft_distributed_loop_gpu_2d` and `hpxfft_distributed_loop_gpu_3d_slab` (`--run=p2p|all_to_all --device=<n>`), and
+  the plain cuFFT reference `examples/cufft/cufft_2d.cu`. Start one locality per GPU, e.g.
   `srun --mpi=pmix -n 4 --gpus-per-task=1 --gpu-bind=single:1 hpxfft_distributed_loop_gpu_2d --nx=16384 --ny=16384`.
   Transports: `--hpx:ini=hpx.parcel.mpi.device_memory=1|0`, `--hpx:ini=hpx.parcel.device_conduit=ucx|nccl`.
 - Tests: `ctest -L gpu` (they skip themselves without a CUDA device); the multi-locality ones are
@@ -104,12 +108,13 @@ hpx package describe that setup.
 - `spike/dv_exchange.cu` measures the exchange of `device_vector` rows between localities (bandwidth, content, device of
   the received memory) for the per-peer channel and for `all_to_all`.
 
-Also available: `hpxfft::fft3D::shared::loop_gpu` (3D, one GPU, `fft_3d_r2c()`). Limitations: double precision only; the distributed
-GPU variants are 2D only (no 3D slab or pencil on GPUs yet); the scatter and agas variants have no GPU version; `srun --mpi=pmix`
-fails on anvil with the Open MPI of the spack view (PMIx munge plugin missing): start the localities as plain processes
-(TCP parcelport, `CUDA_VISIBLE_DEVICES` per locality) as `test/gpu/run_gpu_localities.sh` does;
-the received rows of an exchange must lie on the GPU of the receiving locality (use one visible GPU per locality, i.e.
-`--gpu-bind=single:1`; otherwise the class copies them over peer to peer).
+Limitations: double precision only; the scatter and agas variants have no GPU version; `all_to_all` needs at least three
+localities (per direction for the pencil), below that HPX routes it through a root; `srun --mpi=pmix` fails on anvil
+with the Open MPI of the spack view (PMIx munge plugin missing): start the localities as plain processes (TCP
+parcelport, `CUDA_VISIBLE_DEVICES` per locality) as `test/gpu/run_gpu_localities.sh` does, or set `LAUNCHER=local` for
+the benchmark scripts. Every locality must see exactly one GPU (`--gpu-bind=single:1` or `CUDA_VISIBLE_DEVICES`): HPX
+allocates received device rows on the GPU that is current on its threads, and the classes copy a row that landed on
+another GPU over peer to peer, but a locality with several visible GPUs crashed in HPX's deserialization in the spike.
 
 ## Problem Sizes
 
