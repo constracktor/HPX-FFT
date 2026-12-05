@@ -43,6 +43,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
         }
         hpxfft::fft2D::distributed::loop_gpu f;
         f.set_transposed_output(transposed);
+        f.set_synchronize_after_upload(vm["sync"].as<bool>());
         bool initialized = true;
         try
         {
@@ -92,7 +93,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
                 }
                 what = "max_rel_err=" + std::to_string(worst / scale);
                 ok = worst / scale < 1e-10;
-                for (const char *key : { "total", "h2d", "d2h", "first_comm", "first_fftw", "second_fftw" })
+                for (const char *key : { "total", "sync", "h2d", "d2h", "first_comm", "first_fftw", "second_fftw" })
                 {
                     ok = ok && f.get_measurement(key) >= 0.0;
                 }
@@ -136,7 +137,8 @@ int main(int argc, char **argv)
         "ny", po::value<std::size_t>()->default_value(10), "real values per row")(
         "run", po::value<std::string>()->default_value("p2p"), "p2p | all_to_all")(
         "transposed", po::value<bool>()->default_value(false), "transposed output")(
-        "expect_throw", po::value<bool>()->default_value(false), "initialize must be rejected");
+        "expect_throw", po::value<bool>()->default_value(false), "initialize must be rejected")(
+        "sync", po::value<bool>()->default_value(false), "barrier after the upload");
     hpx::init_params p;
     p.desc_cmdline = desc;
     // run hpx_main on every locality

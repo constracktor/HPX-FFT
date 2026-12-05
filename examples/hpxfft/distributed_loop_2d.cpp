@@ -76,11 +76,41 @@ int hpx_main(hpx::program_options::variables_map &vm)
     {
         std::cout << "No FFTW wisdom imported from " << wisdom_file << "\n";
     }
+    // --repeat > 1: initialize and transform several times in this process (the set-up of the first transform, e.g. the
+    // connections of the parcelport, then only costs the first iteration); every iteration is printed by locality 0 as
+    // "iteration;<i>;<fft 2d runtime>" (seconds)
+    const std::size_t repeat = vm["repeat"].as<std::size_t>();
     auto start_total = t.now();
-    fft_computer.initialize(std::move(values_vec), run_flag, plan_flag, dim_r_y);
-    auto stop_init = t.now();
-    values_vec = fft_computer.fft_2d_r2c();
-    auto stop_total = t.now();
+    auto stop_init = start_total;
+    auto stop_total = start_total;
+    for (std::size_t iteration = 0; iteration < repeat; ++iteration)
+    {
+        if (iteration > 0)
+        {
+            values_vec = hpxfft::fft2D::distributed::vector_2d(
+                n_x_local, 2 * dim_c_y, hpxfft::fft2D::distributed::vector_2d::uninitialized);
+            hpx::experimental::for_loop(
+                hpx::execution::par,
+                std::size_t(0),
+                n_x_local,
+                [&](std::size_t i)
+                {
+                    for (std::size_t j = 0; j < 2 * dim_c_y; ++j)
+                    {
+                        values_vec(i, j) = j < dim_r_y ? double(j) : 0.0;
+                    }
+                });
+        }
+        start_total = t.now();
+        fft_computer.initialize(std::move(values_vec), run_flag, plan_flag, dim_r_y);
+        stop_init = t.now();
+        values_vec = fft_computer.fft_2d_r2c();
+        stop_total = t.now();
+        if (repeat > 1 && this_locality == 0)
+        {
+            std::cout << "iteration;" << iteration << ";" << fft_computer.get_measurement("total") << std::endl;
+        }
+    }
 
     // optional: print results
     if (print_result)
@@ -193,6 +223,7 @@ int main(int argc, char *argv[])
         "run",
         value<std::string>()->default_value("scatter"),
         "Communication: scatter (default), all_to_all (direct exchange), all_to_all_routed, scatter_hierarchical")(
+        "repeat", value<std::size_t>()->default_value(1), "Initialize and transform this many times (default: 1)")(
         "header", value<bool>()->default_value(0), "Write runtime file header")(
         "transposed_out",
         value<bool>()->default_value(0),

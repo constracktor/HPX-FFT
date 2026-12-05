@@ -240,3 +240,41 @@ foreach(l 4 9)
       --transposed=${tr})
   endforeach()
 endforeach()
+
+# the barrier after the upload (set_synchronize_after_upload): 2D, 3D slab and
+# pencil
+add_gpu_distributed_test(
+  gpu_dist_2d_L2_40x37_mailbox_sync
+  test_distributed_gpu_2d
+  2
+  --nx=40
+  --ny=37
+  --run=mailbox
+  --sync=1)
+add_gpu_distributed_test(
+  gpu_dist_2d_L4_40x37_p2p_sync_t1
+  test_distributed_gpu_2d
+  4
+  --nx=40
+  --ny=37
+  --run=p2p
+  --transposed=1
+  --sync=1)
+add_gpu_distributed_test(
+  gpu_dist_3d_slab_L4_12x13x10_mailbox_sync
+  test_distributed_gpu_3d
+  4
+  --nx=12
+  --ny=13
+  --nz=10
+  --run=mailbox
+  --sync=1)
+add_gpu_distributed_test(
+  gpu_dist_3d_pencil_L4_12x12x13_mailbox_sync
+  test_distributed_gpu_3d_pencil
+  4
+  --nx=12
+  --ny=12
+  --nz=13
+  --run=mailbox
+  --sync=1)

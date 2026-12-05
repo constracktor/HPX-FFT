@@ -35,6 +35,10 @@ int main(int argc, char *argv[])
     int n_threads = std::stoi(argv[1]);
     bool print_header = std::stoi(argv[5]);
     std::string wisdom_file = argc > 6 ? argv[6] : "";
+    // optional 7th argument: transform this many times (refilling the input each time, outside of the timed region);
+    // rank 0 prints "iteration;<i>;<seconds>" for every iteration when it is larger than 1, the runtime file gets the
+    // last one
+    const int repeat = argc > 7 ? std::stoi(argv[7]) : 1;
     // FFT dimension parameters
     const std::uint32_t dim_c_x = std::stoi(argv[2]);  // N_X;
     const std::uint32_t dim_r_y = std::stoi(argv[3]);  // N_Y;
@@ -109,37 +113,44 @@ int main(int argc, char *argv[])
         fftw_wisdom::export_mpi(wisdom_file, comm);
     }
 
-    ////////////////////////////////////////////////////////////////
-    // Initialization
-    // initialize row-wise from 0 with complex spacers at the end; every thread touches the rows it transforms
-    first_touch::for_each_row_block(
-        std::size_t(local_n0),
-        n_threads,
-        [&](std::size_t i_begin, std::size_t i_end)
-        {
-            for (std::size_t i = i_begin; i < i_end; ++i)
+    for (int iteration = 0; iteration < repeat; ++iteration)
+    {
+        ////////////////////////////////////////////////////////////////
+        // Initialization
+        // initialize row-wise from 0 with complex spacers at the end; every thread touches the rows it transforms
+        first_touch::for_each_row_block(
+            std::size_t(local_n0),
+            n_threads,
+            [&](std::size_t i_begin, std::size_t i_end)
             {
-                const std::size_t row = std::size_t(2 * dim_c_y) * i;
-                for (std::size_t j = 0; j < dim_r_y; ++j)
+                for (std::size_t i = i_begin; i < i_end; ++i)
                 {
-                    input[row + j] = j;
+                    const std::size_t row = std::size_t(2 * dim_c_y) * i;
+                    for (std::size_t j = 0; j < dim_r_y; ++j)
+                    {
+                        input[row + j] = j;
+                    }
+                    // zero the padding of the row (2 * (n / 2 + 1) values in the last dimension)
+                    for (std::size_t k = dim_r_y; k < std::size_t(2 * dim_c_y); ++k)
+                    {
+                        input[row + k] = 0.0;
+                    }
                 }
-                // zero the padding of the row (2 * (n / 2 + 1) values in the last dimension)
-                for (std::size_t k = dim_r_y; k < std::size_t(2 * dim_c_y); ++k)
-                {
-                    input[row + k] = 0.0;
-                }
-            }
-        });
+            });
 
-    ////////////////////////////////////////////////////////////////
-    // Computation
-    MPI_Barrier(comm);
-    auto start_fftw_r2c = t.now();
-    fftw_execute(plan_r2c_2d);
-    MPI_Barrier(comm);
-    auto stop_fftw_r2c = t.now();
-    runtimes["total_fftw_r2c"] = duration(stop_fftw_r2c - start_fftw_r2c).count();
+        ////////////////////////////////////////////////////////////////
+        // Computation
+        MPI_Barrier(comm);
+        auto start_fftw_r2c = t.now();
+        fftw_execute(plan_r2c_2d);
+        MPI_Barrier(comm);
+        auto stop_fftw_r2c = t.now();
+        runtimes["total_fftw_r2c"] = duration(stop_fftw_r2c - start_fftw_r2c).count();
+        if (repeat > 1 && rank == 0)
+        {
+            std::cout << "iteration;" << iteration << ";" << runtimes["total_fftw_r2c"] << std::endl;
+        }
+    }
 
     ////////////////////////////////////////////////////////////////
     // Postprocessing
@@ -158,16 +169,17 @@ int main(int argc, char *argv[])
             plan_flops = 0;
         }
         // print runtimes
-        std::cout << "FFTW 2D with MPI + OpenMP:" << "\n MPI ranks      = " << n_ranks
-                  << "\n OpenMP threads = " << n_threads << "\n plan_r2c       = " << runtimes["plan_fftw_r2c"]
-                  << "\n fftw_2d_r2c    = " << runtimes["total_fftw_r2c"] << "\n plan flops     = " << plan_flops
-                  << std::endl;
+        std::cout << "FFTW 2D with MPI + OpenMP:"
+                  << "\n MPI ranks      = " << n_ranks << "\n OpenMP threads = " << n_threads << "\n plan_r2c       = "
+                  << runtimes["plan_fftw_r2c"] << "\n fftw_2d_r2c    = " << runtimes["total_fftw_r2c"]
+                  << "\n plan flops     = " << plan_flops << std::endl;
         // store runtime and plan info
         std::ofstream runtime_file;
         runtime_file.open("runtimes/runtimes_mpi_omp.txt", std::ios_base::app);
         if (print_header)
         {
-            runtime_file << "n_ranks;n_threads;n_x;n_y;plan;" << "planning;fftw_2d_r2c;plan_flops;\n";
+            runtime_file << "n_ranks;n_threads;n_x;n_y;plan;"
+                         << "planning;fftw_2d_r2c;plan_flops;\n";
         }
         runtime_file << n_ranks << ";" << n_threads << ";" << dim_c_x << ";" << dim_r_y << ";" << plan_flag << ";"
                      << runtimes["plan_fftw_r2c"] << ";" << runtimes["total_fftw_r2c"] << ";" << plan_flops << ";\n";
@@ -176,7 +188,8 @@ int main(int argc, char *argv[])
         // store plan info
         std::ofstream plan_info_file;
         plan_info_file.open("plans/plan_mpi_omp.txt", std::ios_base::app);
-        plan_info_file << "n_ranks;n_threads;n_x;n_y;plan;" << "planning;fftw_2d_r2c;plan_flops;\n"
+        plan_info_file << "n_ranks;n_threads;n_x;n_y;plan;"
+                       << "planning;fftw_2d_r2c;plan_flops;\n"
                        << n_ranks << ";" << n_threads << ";" << dim_c_x << ";" << dim_r_y << ";" << plan_flag << ";"
                        << runtimes["plan_fftw_r2c"] << ";" << runtimes["total_fftw_r2c"] << ";" << plan_flops << ";\n";
         plan_info_file.close();
