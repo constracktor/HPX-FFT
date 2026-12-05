@@ -103,7 +103,8 @@ hpx package describe that setup.
   Transports: `--hpx:ini=hpx.parcel.mpi.device_memory=1|0`, `--hpx:ini=hpx.parcel.device_conduit=ucx|nccl`. On 4 A100
   (NVLink) the CUDA-aware MPI parcelport and the UCX conduit move 128 MiB rows at 33-66 GB/s per GPU against 2-3 GB/s with
   HPX's host staging, and the full 2D 16384^2 transform is 3.5-4x faster (numbers and the build of a CUDA-aware Open MPI/UCX
-  in `spike/README.md`).
+  in `spike/README.md`; the NCCL conduit reaches 107-137 GB/s in the exchange benchmark, but creates its communicators on
+  first use, which dominates a single transform).
 - Tests: `ctest -L gpu` (they skip themselves without a CUDA device); the multi-locality ones are
   `gpu_dist_*` (run on 1 to 4 localities, sharing the GPUs of the node if it has fewer).
 - Benchmarks: `benchmark/gpu_benchmark.sh shared` and `gpu_benchmark.sh strong|weak p2p|all_to_all
