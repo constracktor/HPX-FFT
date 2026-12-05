@@ -29,6 +29,17 @@ if(HPXFFT_ENABLE_FORMAT_TARGETS)
   endif()
 endif()
 if(HPXFFT_BUILD_CORE)
+  # Default architecture of the kernels (A100) unless given by the user
+  # (-DCMAKE_CUDA_ARCHITECTURES or the CUDAARCHS environment variable). Set before
+  # find_package(HPX): the config of an HPX built with CUDA enables the CUDA
+  # language, which would fix the default of the compiler (e.g. sm_52) otherwise.
+  if(HPXFFT_WITH_CUDA
+     AND NOT DEFINED CMAKE_CUDA_ARCHITECTURES
+     AND NOT DEFINED ENV{CUDAARCHS})
+    set(CMAKE_CUDA_ARCHITECTURES
+        80
+        CACHE STRING "CUDA architectures of the kernels")
+  endif()
   find_package(HPX 2.0 REQUIRED)
   if(HPXFFT_WITH_CUDA)
     if(NOT HPX_WITH_CUDA)
