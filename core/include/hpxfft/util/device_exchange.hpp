@@ -189,37 +189,52 @@ class device_exchange
     {
         const std::size_t L = num_localities, me = this_locality;
         std::vector<hpx::future<void>> unpacked;
-        // post the receives first: they do not depend on the packing
-        for (std::size_t k = 1; k < L; ++k)
-        {
-            const std::size_t src = (me + L - k) % L;
-            hpx::future<comm_row_t> incoming =
-                mailbox_mode ? mailbox::receive(basename, phase, src)
-                             : hpx::collectives::get<comm_row_t>(
-                                   *channel, hpx::collectives::that_site_arg(src), hpx::collectives::tag_arg(phase));
-            unpacked.push_back(incoming.then(
-                [this, src, &unpack](hpx::future<comm_row_t> &&f) { return handle_received(src, f.get(), unpack); }));
-        }
-        pack_done.get();
         std::vector<hpx::future<void>> sends;
-        for (std::size_t k = 1; k < L; ++k)
+        // no reallocation (and with it no bad_alloc) between posting a receive and storing its future
+        unpacked.reserve(L);
+        sends.reserve(L);
+        try
         {
-            const std::size_t dst = (me + k) % L;
-            if (mailbox_mode)
+            // post the receives first: they do not depend on the packing
+            for (std::size_t k = 1; k < L; ++k)
             {
-                sends.push_back(mailbox::send(site_to_locality[dst], basename, phase, me, std::move(rows[dst])));
+                const std::size_t src = (me + L - k) % L;
+                hpx::future<comm_row_t> incoming =
+                    mailbox_mode ? mailbox::receive(basename, phase, src)
+                                 : hpx::collectives::get<comm_row_t>(
+                                       *channel, hpx::collectives::that_site_arg(src), hpx::collectives::tag_arg(phase));
+                unpacked.push_back(incoming.then([this, src, &unpack](hpx::future<comm_row_t> &&f)
+                                                 { return handle_received(src, f.get(), unpack); }));
             }
-            else
+            pack_done.get();
+            for (std::size_t k = 1; k < L; ++k)
             {
-                sends.push_back(hpx::collectives::set(
-                    *channel,
-                    hpx::collectives::that_site_arg(dst),
-                    std::move(rows[dst]),
-                    hpx::collectives::tag_arg(phase)));
+                const std::size_t dst = (me + k) % L;
+                if (mailbox_mode)
+                {
+                    sends.push_back(mailbox::send(site_to_locality[dst], basename, phase, me, std::move(rows[dst])));
+                }
+                else
+                {
+                    sends.push_back(hpx::collectives::set(
+                        *channel,
+                        hpx::collectives::that_site_arg(dst),
+                        std::move(rows[dst]),
+                        hpx::collectives::tag_arg(phase)));
+                }
             }
         }
-        hpx::wait_all(unpacked);
-        hpx::wait_all(sends);
+        catch (...)
+        {
+            // the continuations of the posted receives use this object and `unpack`: they must have run before the
+            // exception leaves this frame
+            hpx::wait_all_nothrow(unpacked);
+            hpx::wait_all_nothrow(sends);
+            throw;
+        }
+        // all of them first, then the first exception (if any)
+        hpx::wait_all_nothrow(unpacked);
+        hpx::wait_all_nothrow(sends);
         for (auto &f : unpacked)
         {
             f.get();
@@ -247,13 +262,28 @@ class device_exchange
                 .get();
         set_device();
         std::vector<hpx::future<void>> unpacked;
-        for (std::size_t src = 0; src < num_localities; ++src)
+        unpacked.reserve(num_localities);
+        std::size_t src = 0;
+        try
         {
-            cudaStream_t s = recv_streams[src].get();
-            unpack(src, as_double2(received[src]), s);
-            unpacked.push_back(stream_future(s));
+            for (; src < num_localities; ++src)
+            {
+                cudaStream_t s = recv_streams[src].get();
+                unpack(src, as_double2(received[src]), s);
+                unpacked.push_back(stream_future(s));
+            }
         }
-        hpx::wait_all(unpacked);
+        catch (...)
+        {
+            // the unpack kernels already enqueued read the received rows: they must be done before the rows are freed
+            hpx::wait_all_nothrow(unpacked);
+            if (src < num_localities)
+            {
+                cudaStreamSynchronize(recv_streams[src].get());
+            }
+            throw;
+        }
+        hpx::wait_all_nothrow(unpacked);
         for (auto &f : unpacked)
         {
             f.get();
