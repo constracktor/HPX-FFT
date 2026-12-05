@@ -1,7 +1,7 @@
 # GPU (cuFFT) tests: built only for an HPXFFT with the cuFFT backend. They are
 # labelled "gpu" and skip themselves when the machine has no CUDA device (ctest
 # reports them as skipped).
-foreach(name gpu_kernels cufft_adapter shared_loop_gpu_2d)
+foreach(name gpu_kernels cufft_adapter shared_loop_gpu_2d shared_loop_gpu_3d)
   add_hpxfft_test(test_${name} test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE CUDA::cudart)
   set_tests_properties(test_${name} PROPERTIES LABELS gpu SKIP_RETURN_CODE 4)

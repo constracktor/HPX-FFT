@@ -1,0 +1,73 @@
+#include "../../core/include/hpxfft/3D/shared/loop_gpu.hpp"
+#include "../common/reference_dft.hpp"
+#include "common_gpu.hpp"
+#include <algorithm>
+#include <cmath>
+#include <hpx/hpx_init.hpp>
+#include <stdexcept>
+#include <string>
+
+using hpxfft::fft3D::shared::loop_gpu;
+using vector_3d = hpxfft::util::vector_3d<double>;
+
+namespace
+{
+int entrypoint(int, char **)
+{
+    // even and odd nz (nz / 2 + 1 complex values per row), prime factors, single planes
+    const std::size_t shapes[][3] = { { 4, 6, 10 }, { 5, 7, 9 }, { 6, 5, 8 }, { 1, 6, 6 }, { 7, 1, 6 }, { 9, 10, 12 } };
+    for (const auto &shape : shapes)
+    {
+        const std::size_t nx = shape[0], ny = shape[1], nz = shape[2], dcz = nz / 2 + 1;
+        vector_3d input(nx, ny, 2 * dcz, 0.0);
+        for (std::size_t x = 0; x < nx; ++x)
+        {
+            for (std::size_t y = 0; y < ny; ++y)
+            {
+                for (std::size_t z = 0; z < nz; ++z)
+                {
+                    input(x, y, z) = reference::input_value(x, y, z);
+                }
+            }
+        }
+        reference::rfft3 ref(nx, ny, nz);
+        loop_gpu fft;
+        fft.initialize(std::move(input), "estimate", nz);
+        const vector_3d out = fft.fft_3d_r2c();
+        double max_error = 0.0;
+        for (std::size_t x = 0; x < nx; ++x)
+        {
+            for (std::size_t y = 0; y < ny; ++y)
+            {
+                for (std::size_t z = 0; z < dcz; ++z)
+                {
+                    max_error = std::max(max_error,
+                                         std::abs(reference::cplx(out(x, y, 2 * z), out(x, y, 2 * z + 1))
+                                                  - ref.at(x, y, z)));
+                }
+            }
+        }
+        INFO("shape " << nx << "x" << ny << "x" << nz);
+        CHECK(max_error < 1e-9);
+        for (const char *key : { "h2d", "first_fftw", "second_fftw", "third_fftw", "d2h", "total", "plan" })
+        {
+            CHECK(fft.get_measurement(key) >= 0.0);
+        }
+        // one transform per initialize
+        CHECK_THROWS_AS(fft.fft_3d_r2c(), std::logic_error);
+    }
+    {
+        loop_gpu fft;
+        CHECK_THROWS_AS(fft.fft_3d_r2c(), std::logic_error);
+        CHECK_THROWS_AS(fft.initialize(vector_3d(2, 2, 7, 0.0), "estimate", 4), std::invalid_argument);
+        CHECK_THROWS_AS(fft.initialize(vector_3d(2, 2, 8, 0.0), "estimate", 8), std::invalid_argument);
+    }
+    return hpx::finalize();
+}
+}  // namespace
+
+TEST_CASE("shared gpu loop fft 3d r2c produces correct output", "[gpu][shared gpu loop][fft]")
+{
+    HPXFFT_REQUIRE_CUDA_DEVICE();
+    hpx::init(&entrypoint, 0, nullptr);
+}
