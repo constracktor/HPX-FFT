@@ -8,6 +8,7 @@
 #include "cuda_check.hpp"
 #include "cuda_stream.hpp"
 #include "device_buffer.hpp"
+#include "device_mailbox.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <functional>
@@ -82,19 +83,31 @@ class device_exchange
   public:
     device_exchange() = default;
 
-    // Collective when the p2p exchange is chosen (it creates a channel communicator named `basename`).
-    // all_to_all: hpx::collectives::all_to_all by name (at least three localities), otherwise the per-peer channels.
+    // `flag`: "p2p" (per-peer channel communicator named `basename`, collective), "all_to_all"
+    // (hpx::collectives::all_to_all by name, at least three sites) or "mailbox" (plain action that deposits the row in
+    // the mailbox of the destination, see device_mailbox.hpp). The sites 0 .. n - 1 of the exchange are the localities
+    // `site_to_locality[site]` (default: the same numbers).
     void initialize(const std::string &basename_,
                     const std::size_t num_localities_,
                     const std::size_t this_locality_,
                     const int device_,
-                    const bool all_to_all_)
+                    const std::string &flag,
+                    std::vector<std::size_t> site_to_locality_ = {})
     {
         basename = basename_;
         num_localities = num_localities_;
         this_locality = this_locality_;
         device = device_;
-        all_to_all = all_to_all_;
+        all_to_all = flag == "all_to_all";
+        mailbox_mode = flag == "mailbox";
+        site_to_locality = std::move(site_to_locality_);
+        if (site_to_locality.empty())
+        {
+            for (std::size_t i = 0; i < num_localities; ++i)
+            {
+                site_to_locality.push_back(i);
+            }
+        }
         channel.reset();
         recv_streams.clear();
         HPXFFT_CUDA_CHECK(cudaSetDevice(device));
@@ -102,7 +115,7 @@ class device_exchange
         {
             recv_streams.emplace_back(true);
         }
-        if (!all_to_all)
+        if (flag == "p2p")
         {
             channel.emplace(hpx::collectives::create_channel_communicator(
                 hpx::launch::sync,
@@ -147,6 +160,30 @@ class device_exchange
     }
 
   private:
+    // unpacks a received row on the stream of its source and returns a future of the end of the unpack kernel; the row
+    // (and the peer to peer copy of a row that landed on another device) stays alive until then
+    hpx::future<void> handle_received(const std::size_t src, comm_row_t row, const unpack_fn &unpack)
+    {
+        set_device();
+        cudaStream_t s = recv_streams[src].get();
+        // HPX allocates the received row on a device of its choice: a row on another device is copied over (peer to
+        // peer) first
+        cudaPointerAttributes attr;
+        HPXFFT_CUDA_CHECK(cudaPointerGetAttributes(&attr, thrust::raw_pointer_cast(row.data())));
+        std::optional<device_buffer<double2>> local;
+        const double2 *block = as_double2(row);
+        if (attr.type == cudaMemoryTypeDevice && attr.device != device)
+        {
+            local.emplace(row.size() / 2, s);
+            HPXFFT_CUDA_CHECK(
+                cudaMemcpyPeerAsync(local->data(), device, block, attr.device, row.size() * sizeof(double), s));
+            block = local->data();
+        }
+        unpack(src, block, s);
+        return stream_future(s).then(
+            [row = std::move(row), local = std::move(local)](hpx::future<void> &&done) mutable { done.get(); });
+    }
+
     void exchange_p2p(
         const std::size_t phase, std::vector<comm_row_t> &rows, hpx::future<void> pack_done, const unpack_fn &unpack)
     {
@@ -156,45 +193,30 @@ class device_exchange
         for (std::size_t k = 1; k < L; ++k)
         {
             const std::size_t src = (me + L - k) % L;
-            unpacked.push_back(
-                hpx::collectives::get<comm_row_t>(
-                    *channel, hpx::collectives::that_site_arg(src), hpx::collectives::tag_arg(phase))
-                    .then(
-                        [this, src, &unpack](hpx::future<comm_row_t> &&f)
-                        {
-                            comm_row_t row = f.get();
-                            set_device();
-                            cudaStream_t s = recv_streams[src].get();
-                            // HPX allocates the received row on a device of its choice: a row on another device is
-                            // copied over (peer to peer) first
-                            cudaPointerAttributes attr;
-                            HPXFFT_CUDA_CHECK(cudaPointerGetAttributes(&attr, thrust::raw_pointer_cast(row.data())));
-                            std::optional<device_buffer<double2>> local;
-                            const double2 *block = as_double2(row);
-                            if (attr.type == cudaMemoryTypeDevice && attr.device != device)
-                            {
-                                local.emplace(row.size() / 2, s);
-                                HPXFFT_CUDA_CHECK(cudaMemcpyPeerAsync(
-                                    local->data(), device, block, attr.device, row.size() * sizeof(double), s));
-                                block = local->data();
-                            }
-                            unpack(src, block, s);
-                            // the row (and the copy) stay alive until the kernel is done
-                            return stream_future(s).then(
-                                [row = std::move(row), local = std::move(local)](hpx::future<void> &&done) mutable
-                                { done.get(); });
-                        }));
+            hpx::future<comm_row_t> incoming =
+                mailbox_mode ? mailbox::receive(basename, phase, src)
+                             : hpx::collectives::get<comm_row_t>(
+                                   *channel, hpx::collectives::that_site_arg(src), hpx::collectives::tag_arg(phase));
+            unpacked.push_back(incoming.then(
+                [this, src, &unpack](hpx::future<comm_row_t> &&f) { return handle_received(src, f.get(), unpack); }));
         }
         pack_done.get();
         std::vector<hpx::future<void>> sends;
         for (std::size_t k = 1; k < L; ++k)
         {
             const std::size_t dst = (me + k) % L;
-            sends.push_back(hpx::collectives::set(
-                *channel,
-                hpx::collectives::that_site_arg(dst),
-                std::move(rows[dst]),
-                hpx::collectives::tag_arg(phase)));
+            if (mailbox_mode)
+            {
+                sends.push_back(mailbox::send(site_to_locality[dst], basename, phase, me, std::move(rows[dst])));
+            }
+            else
+            {
+                sends.push_back(hpx::collectives::set(
+                    *channel,
+                    hpx::collectives::that_site_arg(dst),
+                    std::move(rows[dst]),
+                    hpx::collectives::tag_arg(phase)));
+            }
         }
         hpx::wait_all(unpacked);
         hpx::wait_all(sends);
@@ -242,6 +264,8 @@ class device_exchange
     std::size_t num_localities = 0, this_locality = 0;
     int device = 0;
     bool all_to_all = false;
+    bool mailbox_mode = false;
+    std::vector<std::size_t> site_to_locality;
     std::vector<cuda_stream> recv_streams;  // one per source locality
     std::optional<hpx::collectives::channel_communicator> channel;
 };

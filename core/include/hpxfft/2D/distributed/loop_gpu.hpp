@@ -35,7 +35,8 @@ struct loop_gpu
 
     // COMM_FLAG: "p2p" (every locality sends one block to each other locality over a channel communicator and
     // unpacks the blocks as they arrive) or "all_to_all" (hpx::collectives::all_to_all with device rows, needs at least
-    // three localities). PLAN_FLAG is accepted for parity with the CPU classes. ny: real values per row, 0 derives it
+    // three localities) or "mailbox" (like p2p, but the rows are deposited by a plain action in a mailbox of the destination:
+    // HPX does not copy the received row, which the channel communicator of p2p does). PLAN_FLAG is accepted for parity with the CPU classes. ny: real values per row, 0 derives it
     // from the row length. device: CUDA device of this locality (-1: SLURM_LOCALID modulo the number of visible
     // devices, or the current device). Collective: call it on every locality.
     void initialize(vector_2d values_vec,

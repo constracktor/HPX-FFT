@@ -102,7 +102,7 @@ void hpxfft::fft3D::distributed::pencil_gpu::initialize(
     impl &m = *impl_;
     m.ready = false;
     m.initialized = false;
-    hpxfft::util::check_comm_flag(COMM_FLAG, { "p2p", "all_to_all" }, "the 3D GPU pencil");
+    hpxfft::util::check_comm_flag(COMM_FLAG, { "p2p", "all_to_all", "mailbox" }, "the 3D GPU pencil");
     const std::string basename_prefix = hpxfft::util::unique_basename_prefix("hpxfft/pencil_gpu/");
     m.host_values = std::move(values_vec);
     hpxfft::util::check_equal_local_shape({ m.host_values.n_x(), m.host_values.n_y(), m.host_values.n_z() });
@@ -185,8 +185,18 @@ void hpxfft::fft3D::distributed::pencil_gpu::initialize(
     m.measurements["plan"] = timer.elapsed();
     m.measurements["plan_flops"] = m.fft_z.flops() + m.fft_y.flops() + m.fft_x.flops();
     // the two groups: A (same x position, varying y position, index pos_y) and B (same y position, index pos_x)
-    m.ex_a.initialize(basename_prefix + "a/" + std::to_string(m.pos_x), m.q, m.pos_y, m.device, m.all_to_all);
-    m.ex_b.initialize(basename_prefix + "b/" + std::to_string(m.pos_y), m.q, m.pos_x, m.device, m.all_to_all);
+    // the sites of a group are not consecutive localities: group A holds the localities pos_x * q + j, group B j * q +
+    // pos_y
+    std::vector<std::size_t> localities_a, localities_b;
+    for (std::size_t j = 0; j < m.q; ++j)
+    {
+        localities_a.push_back(m.pos_x * m.q + j);
+        localities_b.push_back(j * m.q + m.pos_y);
+    }
+    m.ex_a.initialize(
+        basename_prefix + "a/" + std::to_string(m.pos_x), m.q, m.pos_y, m.device, COMM_FLAG, std::move(localities_a));
+    m.ex_b.initialize(
+        basename_prefix + "b/" + std::to_string(m.pos_y), m.q, m.pos_x, m.device, COMM_FLAG, std::move(localities_b));
     m.ready = true;
     m.initialized = true;
 }

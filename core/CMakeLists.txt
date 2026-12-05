@@ -23,6 +23,7 @@ if(HPXFFT_WITH_CUDA)
     SOURCE_FILES
     src/util/adapter_cufft.cpp
     src/util/gpu_kernels.cu
+    src/util/device_mailbox.cu
     src/2D/shared/loop_gpu.cpp
     src/2D/distributed/loop_gpu.cu
     src/3D/shared/loop_gpu.cpp

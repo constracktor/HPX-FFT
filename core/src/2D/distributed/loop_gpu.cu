@@ -99,7 +99,7 @@ void hpxfft::fft2D::distributed::loop_gpu::initialize(
     m.ready = false;
     m.initialized = false;
     // reject an unsupported run flag before any collective operation (the flag is the same on all localities)
-    hpxfft::util::check_comm_flag(COMM_FLAG, { "p2p", "all_to_all" }, "the 2D GPU loop");
+    hpxfft::util::check_comm_flag(COMM_FLAG, { "p2p", "all_to_all", "mailbox" }, "the 2D GPU loop");
     const std::string basename_prefix = hpxfft::util::unique_basename_prefix("hpxfft/2d_gpu/");
     m.host_values = std::move(values_vec);
     hpxfft::util::check_equal_local_shape({ m.host_values.n_row(), m.host_values.n_col() });
@@ -178,7 +178,7 @@ void hpxfft::fft2D::distributed::loop_gpu::initialize(
     // streams and communicator of the exchange (the p2p exchange creates a channel communicator, the all_to_all of HPX
     // creates its own by name)
     m.basename = basename_prefix + "0";
-    m.ex.initialize(m.basename, m.num_localities, m.this_locality, m.device, m.all_to_all);
+    m.ex.initialize(m.basename, m.num_localities, m.this_locality, m.device, COMM_FLAG);
     m.ready = true;
     m.initialized = true;
 }

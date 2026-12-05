@@ -84,7 +84,7 @@ void hpxfft::fft3D::distributed::slab_gpu::initialize(
     m.ready = false;
     m.initialized = false;
     // reject an unsupported run flag before any collective operation (the flag is the same on all localities)
-    hpxfft::util::check_comm_flag(COMM_FLAG, { "p2p", "all_to_all" }, "the 3D GPU slab");
+    hpxfft::util::check_comm_flag(COMM_FLAG, { "p2p", "all_to_all", "mailbox" }, "the 3D GPU slab");
     const std::string basename_prefix = hpxfft::util::unique_basename_prefix("hpxfft/slab_gpu/");
     m.host_values = std::move(values_vec);
     hpxfft::util::check_equal_local_shape({ m.host_values.n_x(), m.host_values.n_y(), m.host_values.n_z() });
@@ -163,7 +163,7 @@ void hpxfft::fft3D::distributed::slab_gpu::initialize(
     HPXFFT_CUDA_CHECK(cudaStreamSynchronize(m.stream.get()));
     m.measurements["plan"] = timer.elapsed();
     m.measurements["plan_flops"] = m.fft_z.flops() + m.n_x_local * m.fft_y.flops() + m.fft_x.flops();
-    m.ex.initialize(basename_prefix + "0", m.num_localities, m.this_locality, m.device, m.all_to_all);
+    m.ex.initialize(basename_prefix + "0", m.num_localities, m.this_locality, m.device, COMM_FLAG);
     m.ready = true;
     m.initialized = true;
 }

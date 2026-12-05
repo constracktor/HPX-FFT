@@ -202,3 +202,41 @@ add_gpu_distributed_test(
   --nz=10
   --run=all_to_all
   --expect_throw=1)
+
+# the "mailbox" exchange (plain action deposits the rows in a mailbox of the
+# destination, no channel communicator): 2D, 3D slab and pencil, also with 2
+# localities; the pencil groups are not consecutive localities
+foreach(l 1 2 4)
+  foreach(tr 0 1)
+    add_gpu_distributed_test(
+      gpu_dist_2d_L${l}_40x37_mailbox_t${tr}
+      test_distributed_gpu_2d
+      ${l}
+      --nx=40
+      --ny=37
+      --run=mailbox
+      --transposed=${tr})
+    add_gpu_distributed_test(
+      gpu_dist_3d_slab_L${l}_12x13x10_mailbox_t${tr}
+      test_distributed_gpu_3d
+      ${l}
+      --nx=12
+      --ny=13
+      --nz=10
+      --run=mailbox
+      --transposed=${tr})
+  endforeach()
+endforeach()
+foreach(l 4 9)
+  foreach(tr 0 1)
+    add_gpu_distributed_test(
+      gpu_dist_3d_pencil_L${l}_12x12x13_mailbox_t${tr}
+      test_distributed_gpu_3d_pencil
+      ${l}
+      --nx=12
+      --ny=12
+      --nz=13
+      --run=mailbox
+      --transposed=${tr})
+  endforeach()
+endforeach()
