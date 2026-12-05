@@ -12,6 +12,10 @@ option(HPXFFT_ENABLE_FORMAT_TARGETS
 
 option(HPXFFT_BUILD_CORE "Build the core library" ON)
 
+option(HPXFFT_WITH_CUDA
+       "Build the cuFFT (GPU) backend; needs HPX built with CUDA and Thrust"
+       OFF)
+
 if(HPXFFT_ENABLE_FORMAT_TARGETS)
   find_package(format QUIET)
   if(NOT format_FOUND)
@@ -26,6 +30,25 @@ if(HPXFFT_ENABLE_FORMAT_TARGETS)
 endif()
 if(HPXFFT_BUILD_CORE)
   find_package(HPX 2.0 REQUIRED)
+  if(HPXFFT_WITH_CUDA)
+    if(NOT HPX_WITH_CUDA)
+      message(
+        FATAL_ERROR "HPXFFT_WITH_CUDA needs an HPX built with HPX_WITH_CUDA")
+    endif()
+    if(NOT HPX_WITH_THRUST)
+      message(
+        FATAL_ERROR "HPXFFT_WITH_CUDA needs an HPX built with HPX_WITH_THRUST "
+                    "(device_vector serialization for the GPU exchange)")
+    endif()
+    if(NOT HPX_WITH_PARCELPORT_CUDA_SUPPORT)
+      message(
+        WARNING
+          "HPX was built without CUDA-aware parcelport support: device data "
+          "is staged through pinned host buffers by HPX")
+    endif()
+    enable_language(CUDA)
+    find_package(CUDAToolkit 12.4 REQUIRED)
+  endif()
   find_package(PkgConfig REQUIRED)
   pkg_search_module(FFTW REQUIRED fftw3 IMPORTED_TARGET)
   if(NOT CMAKE_SKIP_INSTALL_RULES)
@@ -55,10 +78,11 @@ if(HPXFFT_BUILD_CORE)
     set_property(CACHE HPXFFT_INSTALL_CMAKEDIR PROPERTY TYPE PATH)
     mark_as_advanced(HPXFFT_INSTALL_CMAKEDIR)
 
+    configure_file(cmake/install-config.cmake.in
+                   "${PROJECT_BINARY_DIR}/${package}Config.cmake" @ONLY)
     install(
-      FILES cmake/install-config.cmake
+      FILES "${PROJECT_BINARY_DIR}/${package}Config.cmake"
       DESTINATION "${HPXFFT_INSTALL_CMAKEDIR}"
-      RENAME "${package}Config.cmake"
       COMPONENT Development)
 
     install(

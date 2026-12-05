@@ -3,7 +3,7 @@
 */*/*.DS_Store
 
 build*
-# install directories (not cmake/install-config.cmake)
+# install directories (not cmake/install-config.cmake.in)
 install*/
 plans
 runtimes
@@ -23,3 +23,6 @@ compile_tests_local.sh
 
 __pycache__/
 *.pyc
+/gpu_benchmark_on_*/
+/spike/*.out
+/test/*.out

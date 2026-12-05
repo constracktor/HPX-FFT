@@ -1,0 +1,115 @@
+#pragma once
+#ifndef hpxfft_util_cuda_stream_H_INCLUDED
+#define hpxfft_util_cuda_stream_H_INCLUDED
+
+#include "cuda_check.hpp"
+#include <utility>
+
+namespace hpxfft::util
+{
+// Owning non-blocking CUDA stream (created on the device that is current at construction).
+class cuda_stream
+{
+  public:
+    cuda_stream() = default;
+
+    explicit cuda_stream(bool create)
+    {
+        if (create)
+        {
+            HPXFFT_CUDA_CHECK(cudaStreamCreateWithFlags(&stream_, cudaStreamNonBlocking));
+        }
+    }
+
+    cuda_stream(const cuda_stream &) = delete;
+    cuda_stream &operator=(const cuda_stream &) = delete;
+
+    cuda_stream(cuda_stream &&o) noexcept :
+        stream_(std::exchange(o.stream_, nullptr))
+    { }
+
+    cuda_stream &operator=(cuda_stream &&o) noexcept
+    {
+        if (this != &o)
+        {
+            release();
+            stream_ = std::exchange(o.stream_, nullptr);
+        }
+        return *this;
+    }
+
+    ~cuda_stream() { release(); }
+
+    cudaStream_t get() const noexcept { return stream_; }
+
+  private:
+    void release() noexcept
+    {
+        if (stream_ != nullptr)
+        {
+            cudaStreamSynchronize(stream_);
+            cudaStreamDestroy(stream_);
+            stream_ = nullptr;
+        }
+    }
+
+    cudaStream_t stream_ = nullptr;
+};
+
+// Owning CUDA event (timing enabled) with the elapsed time between two events in seconds.
+class cuda_event
+{
+  public:
+    cuda_event() = default;
+
+    explicit cuda_event(bool create)
+    {
+        if (create)
+        {
+            HPXFFT_CUDA_CHECK(cudaEventCreate(&event_));
+        }
+    }
+
+    cuda_event(const cuda_event &) = delete;
+    cuda_event &operator=(const cuda_event &) = delete;
+
+    cuda_event(cuda_event &&o) noexcept :
+        event_(std::exchange(o.event_, nullptr))
+    { }
+
+    cuda_event &operator=(cuda_event &&o) noexcept
+    {
+        if (this != &o)
+        {
+            release();
+            event_ = std::exchange(o.event_, nullptr);
+        }
+        return *this;
+    }
+
+    ~cuda_event() { release(); }
+
+    void record(cudaStream_t stream) const { HPXFFT_CUDA_CHECK(cudaEventRecord(event_, stream)); }
+
+    // seconds from `start` to `stop`; both must have completed
+    static double elapsed(const cuda_event &start, const cuda_event &stop)
+    {
+        float ms = 0.0f;
+        HPXFFT_CUDA_CHECK(cudaEventElapsedTime(&ms, start.event_, stop.event_));
+        return static_cast<double>(ms) * 1e-3;
+    }
+
+  private:
+    void release() noexcept
+    {
+        if (event_ != nullptr)
+        {
+            cudaEventDestroy(event_);
+            event_ = nullptr;
+        }
+    }
+
+    cudaEvent_t event_ = nullptr;
+};
+}  // namespace hpxfft::util
+#endif  // hpxfft_util_cuda_stream_H_INCLUDED
