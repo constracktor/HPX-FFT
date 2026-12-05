@@ -1,0 +1,103 @@
+#include "hpxfft/3D/distributed/loop_gpu.hpp"  // for hpxfft::fft3D::distributed::slab_gpu
+#include "hpxfft/util/create_dir.hpp"
+#include <fstream>
+#include <hpx/hpx_init.hpp>
+#include <iostream>
+
+// 3D slab r2c FFT on several localities with one GPU each (cuFFT); the GPUs exchange hpx::thrust::device_vector rows
+int hpx_main(hpx::program_options::variables_map &vm)
+{
+    const std::size_t me = hpx::get_locality_id();
+    const std::size_t nl = hpx::get_num_localities(hpx::launch::sync);
+    const std::string run_flag = vm["run"].as<std::string>();
+    const bool print_header = vm["header"].as<bool>();
+    const bool transposed_out = vm["transposed_out"].as<bool>();
+    const int device = vm["device"].as<int>();
+    auto t = hpx::chrono::high_resolution_timer();
+    const std::size_t nx = vm["nx"].as<std::size_t>(), ny = vm["ny"].as<std::size_t>(), nz = vm["nz"].as<std::size_t>();
+    const std::size_t dcz = nz / 2 + 1, nxl = nx / nl;
+    if (nxl * nl != nx)
+    {
+        if (me == 0)
+        {
+            std::cout << "nx (" << nx << ") must be divisible by the number of localities (" << nl
+                      << "), ending program" << std::endl;
+        }
+        return hpx::finalize();
+    }
+    hpxfft::fft3D::distributed::slab_gpu::vector_3d values(
+        nxl, ny, 2 * dcz, hpxfft::fft3D::distributed::slab_gpu::vector_3d::uninitialized);
+    for (std::size_t i = 0; i < nxl; ++i)
+    {
+        for (std::size_t j = 0; j < ny; ++j)
+        {
+            for (std::size_t k = 0; k < 2 * dcz; ++k)
+            {
+                values(i, j, k) = k < nz ? double(k) : 0.0;
+            }
+        }
+    }
+    hpxfft::fft3D::distributed::slab_gpu fft_computer;
+    fft_computer.set_transposed_output(transposed_out);
+    auto start_total = t.now();
+    fft_computer.initialize(std::move(values), run_flag, "estimate", nz, device);
+    auto stop_init = t.now();
+    values = fft_computer.fft_3d_r2c();
+    auto stop_total = t.now();
+    const auto total = stop_total - start_total, init = stop_init - start_total;
+    const char *keys[] = { "total",      "h2d",          "first_fftw",  "second_fftw", "first_split", "first_comm",
+                           "third_fftw", "second_split", "second_comm", "d2h",         "plan",        "plan_flops" };
+    std::cout << "\nLocality " << me << " - distributed 3D slab GPU - " << run_flag << "\nTotal runtime : " << total
+              << "\nInitialization: " << init;
+    for (const char *k : keys)
+    {
+        std::cout << "\n" << k << ": " << fft_computer.get_measurement(k);
+    }
+    std::cout << std::endl;
+    if (me == 0)
+    {
+        std::string runtime_file_path = "runtimes/runtimes_hpx_distributed_loop_gpu_3d_slab.txt";
+        hpxfft::util::create_parent_dir(runtime_file_path);
+        std::ofstream runtime_file(runtime_file_path, std::ios_base::app);
+        if (print_header)
+        {
+            runtime_file << "n_threads;n_x;n_y;n_z;n_localities;run_flag;transposed_out;total;initialization;";
+            for (const char *k : keys)
+            {
+                runtime_file << k << ";";
+            }
+            runtime_file << "\n";
+        }
+        runtime_file << hpx::get_os_thread_count() << ";" << nx << ";" << ny << ";" << nz << ";" << nl << ";"
+                     << run_flag << ";" << transposed_out << ";" << total << ";" << init << ";";
+        for (const char *k : keys)
+        {
+            runtime_file << fft_computer.get_measurement(k) << ";";
+        }
+        runtime_file << "\n";
+    }
+    return hpx::finalize();
+}
+
+int main(int argc, char *argv[])
+{
+    using namespace hpx::program_options;
+    options_description desc;
+    desc.add_options()("nx", value<std::size_t>()->default_value(8), "Total x dimension")(
+        "ny", value<std::size_t>()->default_value(8), "y dimension")(
+        "nz", value<std::size_t>()->default_value(8), "z dimension")(
+        "run",
+        value<std::string>()->default_value("p2p"),
+        "Exchange of the GPUs: p2p (default) or all_to_all (>= 3 localities)")(
+        "device", value<int>()->default_value(-1), "CUDA device (default: SLURM_LOCALID modulo the devices)")(
+        "header", value<bool>()->default_value(0), "Write runtime file header")(
+        "transposed_out",
+        value<bool>()->default_value(0),
+        "Keep the result in (y_local, z, x) layout (default: false)");
+    hpx::init_params init_args;
+    init_args.desc_cmdline = desc;
+    // run the entry point on every locality
+    std::vector<std::string> cfg = { "hpx.run_hpx_main!=1" };
+    init_args.cfg = cfg;
+    return hpx::init(argc, argv, init_args);
+}

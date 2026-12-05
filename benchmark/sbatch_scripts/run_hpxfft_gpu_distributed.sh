@@ -13,6 +13,9 @@
 # $9: Partition
 # $10: GPUs per node
 # $11: Number of CPU threads per locality (default 8)
+# Environment: LAUNCHER=local starts the localities as plain processes of this node (TCP parcelport, one GPU each through
+# CUDA_VISIBLE_DEVICES, at most GPUS_PER_NODE localities, no srun inside): for machines where srun --mpi=pmix does not
+# work (anvil: the PMIx of the spack Open MPI misses its munge plugin). Run it inside an allocation of that node.
 
 pwd; hostname; date
 SCALING=$2
@@ -33,12 +36,30 @@ case $TRANSPORT in
     ucx | nccl) NETWORK="--hpx:ini=hpx.parcel.mpi.enable=1 --hpx:ini=hpx.parcel.tcp.enable=0 --hpx:ini=hpx.parcel.device_conduit=$TRANSPORT" ;;
     *) echo "Unknown transport $TRANSPORT"; exit 1 ;;
 esac
+# one run of the program on $1 localities with the arguments $2
+run_once() {
+    local localities=$1 arguments=$2 header=$3
+    if [ "${LAUNCHER:-srun}" == "local" ]; then
+        local pids=() i extra
+        for (( i=0; i<localities; i++ ))
+        do
+            extra=""
+            [ $localities -gt 1 ] && extra="--hpx:localities=$localities --hpx:node=$i"
+            CUDA_VISIBLE_DEVICES=$i $EXECUTABLE $arguments $extra --hpx:threads=$THREADS --hpx:ignore-batch-env \
+                --hpx:ini=hpx.parcel.mpi.enable=0 --hpx:ini=hpx.parcel.tcp.enable=1 --header=$header &
+            pids+=($!)
+        done
+        wait "${pids[@]}"
+        return
+    fi
+    local nodes=$(( (localities + GPUS_PER_NODE - 1) / GPUS_PER_NODE ))
+    local per_node=$(( localities < GPUS_PER_NODE ? localities : GPUS_PER_NODE ))
+    srun --mpi=pmix -p $PARTITION -N $nodes --ntasks-per-node=$per_node -c $THREADS --gpus-per-task=1 --gpu-bind=single:1 \
+        $EXECUTABLE $arguments $NETWORK --header=$header
+}
 FIRST=true
 for (( i=2**POW_START; i<=2**POW_STOP; i=i*2 ))
 do
-    NODES=$(( (i + GPUS_PER_NODE - 1) / GPUS_PER_NODE ))
-    PER_NODE=$(( i < GPUS_PER_NODE ? i : GPUS_PER_NODE ))
-    COMMAND="srun --mpi=pmix -p $PARTITION -N $NODES --ntasks-per-node=$PER_NODE -c $THREADS --gpus-per-task=1 --gpu-bind=single:1"
     if [ "$SCALING" == "weak" ]; then
         NX=$((BASE_SIZE * i))
     else
@@ -47,8 +68,8 @@ do
     ARGUMENTS="--nx=$NX --ny=$BASE_SIZE --run=$FLAG"
     for (( j=0; j<LOOP; j++ ))
     do
-        echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $NETWORK
-        $COMMAND $EXECUTABLE $ARGUMENTS $NETWORK --header=$FIRST
+        echo "Running: $i localities, $EXECUTABLE $ARGUMENTS ($TRANSPORT)"
+        run_once $i "$ARGUMENTS" $FIRST
         FIRST=false
     done
 done

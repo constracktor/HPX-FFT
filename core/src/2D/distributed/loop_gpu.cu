@@ -7,6 +7,7 @@
 #include "../../../include/hpxfft/util/comm_flag.hpp"
 #include "../../../include/hpxfft/util/cuda_stream.hpp"
 #include "../../../include/hpxfft/util/device_buffer.hpp"
+#include "../../../include/hpxfft/util/device_exchange.hpp"
 #include "../../../include/hpxfft/util/gpu_kernels.hpp"
 #include "../../../include/hpxfft/util/measurement.hpp"
 #include "../../../include/hpxfft/util/real_length.hpp"
@@ -25,56 +26,10 @@
 #include <stdexcept>
 #include <vector>
 
-namespace
-{
-// Rows of the exchange: interleaved (re, im) doubles in pooled device memory; HPX sends them as device chunks.
-using comm_row_t = hpx::thrust::device_vector<double>;
-
-const double2 *as_double2(const comm_row_t &row)
-{
-    return reinterpret_cast<const double2 *>(thrust::raw_pointer_cast(row.data()));
-}
-
-double2 *as_double2(comm_row_t &row) { return reinterpret_cast<double2 *>(thrust::raw_pointer_cast(row.data())); }
-
-// A row of `count` complex values. Thrust fills a new vector on the default stream of this thread; our streams do not
-// synchronize with it, so wait for it here before another stream writes the row.
-comm_row_t make_row(const std::size_t count)
-{
-    comm_row_t row;
-    row.resize(2 * count);
-    HPXFFT_CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
-    return row;
-}
-
-int select_device(const int requested)
-{
-    int count = 0;
-    HPXFFT_CUDA_CHECK(cudaGetDeviceCount(&count));
-    if (count == 0)
-    {
-        throw std::runtime_error("loop_gpu: no CUDA device");
-    }
-    if (requested >= 0)
-    {
-        if (requested >= count)
-        {
-            throw std::invalid_argument("loop_gpu: device " + std::to_string(requested) + " does not exist");
-        }
-        return requested;
-    }
-    if (count > 1)
-    {
-        if (const char *local = std::getenv("SLURM_LOCALID"))
-        {
-            return std::atoi(local) % count;
-        }
-    }
-    int current = 0;
-    HPXFFT_CUDA_CHECK(cudaGetDevice(&current));
-    return current;
-}
-}  // namespace
+using hpxfft::util::as_double2;
+using hpxfft::util::comm_row_t;
+using hpxfft::util::make_row;
+using hpxfft::util::select_device;
 
 struct hpxfft::fft2D::distributed::loop_gpu::impl
 {
@@ -90,7 +45,6 @@ struct hpxfft::fft2D::distributed::loop_gpu::impl
     std::string basename;
     // GPU resources. Order matters: the streams outlive what was enqueued on them, the buffers and plans the streams.
     hpxfft::util::cuda_stream stream;
-    std::vector<hpxfft::util::cuda_stream> recv_streams;  // one per source locality
     hpxfft::util::cufft_adapter::r2c_many fft_r2c;
     hpxfft::util::cufft_adapter::c2c_many fft_c2c;
     hpxfft::util::device_buffer<char> work_area;
@@ -101,125 +55,12 @@ struct hpxfft::fft2D::distributed::loop_gpu::impl
     hpxfft::util::cuda_event ev_start, ev_h2d, ev_r2c, ev_pack1, ev_pre_c2c, ev_c2c, ev_pack2, ev_pre_d2h, ev_d2h;
     std::map<std::string, real> measurements;
     std::optional<hpx::cuda::experimental::enable_user_polling> polling;
-    std::optional<hpx::collectives::channel_communicator> channel;
+    hpxfft::util::device_exchange ex;  // owns the receive streams and the communicator
     hpx::chrono::high_resolution_timer t = hpx::chrono::high_resolution_timer();
 
     void set_device() const { HPXFFT_CUDA_CHECK(cudaSetDevice(device)); }
 
-    hpx::future<void> stream_future(cudaStream_t s) const
-    {
-        return hpx::cuda::experimental::detail::get_future_with_event(s, device);
-    }
-
-    // Exchange of one phase. rows[d] (d != this locality) holds the block for locality d and is sent; `unpack(src,
-    // block, stream)` enqueues the kernel that moves the block received from locality `src` to its place and runs on a
-    // stream of its own, so the unpacking of one block overlaps the transfer of the others. Returns when all blocks
-    // are unpacked. `pack_done` is ready once the rows were written (they must not be serialized before).
-    using unpack_fn = std::function<void(std::size_t, const double2 *, cudaStream_t)>;
-
-    void exchange_p2p(
-        const std::size_t phase, std::vector<comm_row_t> &rows, hpx::future<void> pack_done, const unpack_fn &unpack)
-    {
-        const std::size_t L = num_localities, me = this_locality;
-        std::vector<hpx::future<void>> unpacked;
-        // post the receives first: they do not depend on the packing
-        for (std::size_t k = 1; k < L; ++k)
-        {
-            const std::size_t src = (me + L - k) % L;
-            unpacked.push_back(
-                hpx::collectives::get<comm_row_t>(
-                    *channel, hpx::collectives::that_site_arg(src), hpx::collectives::tag_arg(phase))
-                    .then(
-                        [this, src, &unpack](hpx::future<comm_row_t> &&f)
-                        {
-                            comm_row_t row = f.get();
-                            set_device();
-                            cudaStream_t s = recv_streams[src].get();
-                            // HPX allocates the received row on a device of its choice: a row on another device is
-                            // copied over (peer to peer) first
-                            cudaPointerAttributes attr;
-                            HPXFFT_CUDA_CHECK(cudaPointerGetAttributes(&attr, thrust::raw_pointer_cast(row.data())));
-                            std::optional<hpxfft::util::device_buffer<double2>> local;
-                            const double2 *block = as_double2(row);
-                            if (attr.type == cudaMemoryTypeDevice && attr.device != device)
-                            {
-                                local.emplace(row.size() / 2, s);
-                                HPXFFT_CUDA_CHECK(cudaMemcpyPeerAsync(
-                                    local->data(), device, block, attr.device, row.size() * sizeof(double), s));
-                                block = local->data();
-                            }
-                            unpack(src, block, s);
-                            // the row (and the copy) stay alive until the kernel is done
-                            return stream_future(s).then(
-                                [row = std::move(row), local = std::move(local)](hpx::future<void> &&done) mutable
-                                { done.get(); });
-                        }));
-        }
-        pack_done.get();
-        std::vector<hpx::future<void>> sends;
-        for (std::size_t k = 1; k < L; ++k)
-        {
-            const std::size_t dst = (me + k) % L;
-            sends.push_back(hpx::collectives::set(
-                *channel,
-                hpx::collectives::that_site_arg(dst),
-                std::move(rows[dst]),
-                hpx::collectives::tag_arg(phase)));
-        }
-        hpx::wait_all(unpacked);
-        hpx::wait_all(sends);
-        for (auto &f : unpacked)
-        {
-            f.get();
-        }
-        for (auto &f : sends)
-        {
-            f.get();
-        }
-    }
-
-    // all_to_all of HPX: all rows (the one for this locality included) in one call, unpacked when all have arrived
-    void exchange_all_to_all(
-        const std::size_t phase, std::vector<comm_row_t> &rows, hpx::future<void> pack_done, const unpack_fn &unpack)
-    {
-        pack_done.get();
-        std::vector<comm_row_t> received =
-            hpx::collectives::all_to_all(
-                basename.c_str(),
-                std::move(rows),
-                hpx::collectives::num_sites_arg(num_localities),
-                hpx::collectives::this_site_arg(this_locality),
-                hpx::collectives::generation_arg(phase + 1),
-                hpx::collectives::root_site_arg(0),
-                hpx::collectives::pairwise_threshold_arg(0))
-                .get();
-        set_device();
-        std::vector<hpx::future<void>> unpacked;
-        for (std::size_t src = 0; src < num_localities; ++src)
-        {
-            cudaStream_t s = recv_streams[src].get();
-            unpack(src, as_double2(received[src]), s);
-            unpacked.push_back(stream_future(s));
-        }
-        hpx::wait_all(unpacked);
-        for (auto &f : unpacked)
-        {
-            f.get();
-        }
-    }
-
-    void exchange(
-        const std::size_t phase, std::vector<comm_row_t> &rows, hpx::future<void> pack_done, const unpack_fn &unpack)
-    {
-        if (all_to_all)
-        {
-            exchange_all_to_all(phase, rows, std::move(pack_done), unpack);
-        }
-        else
-        {
-            exchange_p2p(phase, rows, std::move(pack_done), unpack);
-        }
-    }
+    hpx::future<void> stream_future(cudaStream_t s) const { return ex.stream_future(s); }
 };
 
 hpxfft::fft2D::distributed::loop_gpu::loop_gpu() :
@@ -287,15 +128,10 @@ void hpxfft::fft2D::distributed::loop_gpu::initialize(
     m.work_area = hpxfft::util::device_buffer<char>();
     m.d_values = hpxfft::util::device_buffer<double2>();
     m.d_trans = hpxfft::util::device_buffer<double2>();
-    m.recv_streams.clear();
-    m.channel.reset();
+    m.ex.reset();
     m.device = select_device(device);
     m.set_device();
     m.stream = hpxfft::util::cuda_stream(true);
-    for (std::size_t i = 0; i < m.num_localities; ++i)
-    {
-        m.recv_streams.emplace_back(true);
-    }
     m.ev_start = hpxfft::util::cuda_event(true);
     m.ev_h2d = hpxfft::util::cuda_event(true);
     m.ev_r2c = hpxfft::util::cuda_event(true);
@@ -339,16 +175,10 @@ void hpxfft::fft2D::distributed::loop_gpu::initialize(
     HPXFFT_CUDA_CHECK(cudaStreamSynchronize(m.stream.get()));
     m.measurements["plan"] = timer.elapsed();
     m.measurements["plan_flops"] = m.fft_r2c.flops() + m.fft_c2c.flops();
-    // communicator: one channel communicator for the p2p exchange (the all_to_all of HPX creates its own by name)
+    // streams and communicator of the exchange (the p2p exchange creates a channel communicator, the all_to_all of HPX
+    // creates its own by name)
     m.basename = basename_prefix + "0";
-    if (!m.all_to_all)
-    {
-        m.channel.emplace(hpx::collectives::create_channel_communicator(
-            hpx::launch::sync,
-            m.basename.c_str(),
-            hpx::collectives::num_sites_arg(m.num_localities),
-            hpx::collectives::this_site_arg(m.this_locality)));
-    }
+    m.ex.initialize(m.basename, m.num_localities, m.this_locality, m.device, m.all_to_all);
     m.ready = true;
     m.initialized = true;
 }
@@ -394,11 +224,11 @@ hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop
     m.ev_pack1.record(s);
     const auto start_first_comm = m.t.now();
     // blocks arrive as (n_x_local x y_count of this locality) from locality src: transpose into columns of x block src
-    m.exchange(0,
-               rows,
-               m.stream_future(s),
-               [&m, nxl, nyl, dcx](const std::size_t src, const double2 *block, cudaStream_t stream)
-               { gpu::transpose_complex(block, nyl, m.d_trans.data() + src * nxl, dcx, nxl, nyl, stream); });
+    m.ex.exchange(0,
+                  rows,
+                  m.stream_future(s),
+                  [&m, nxl, nyl, dcx](const std::size_t src, const double2 *block, cudaStream_t stream)
+                  { gpu::transpose_complex(block, nyl, m.d_trans.data() + src * nxl, dcx, nxl, nyl, stream); });
     const auto stop_first_comm = m.t.now();
 
     // ---- second dimension: c2c along x on the contiguous rows
@@ -438,7 +268,7 @@ hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop
         m.ev_pack2.record(s);
         start_second_comm = m.t.now();
         // block from locality src: (y_count of src) x n_x_local; transposed into the columns of y block src of the rows
-        m.exchange(
+        m.ex.exchange(
             1,
             rows2,
             m.stream_future(s),

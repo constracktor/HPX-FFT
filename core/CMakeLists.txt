@@ -18,9 +18,15 @@ set(SOURCE_FILES
     src/3D/distributed/loop_pencil.cpp)
 
 if(HPXFFT_WITH_CUDA)
-  list(APPEND SOURCE_FILES src/util/adapter_cufft.cpp src/util/gpu_kernels.cu
-       src/2D/shared/loop_gpu.cpp src/2D/distributed/loop_gpu.cu
-       src/3D/shared/loop_gpu.cpp)
+  list(
+    APPEND
+    SOURCE_FILES
+    src/util/adapter_cufft.cpp
+    src/util/gpu_kernels.cu
+    src/2D/shared/loop_gpu.cpp
+    src/2D/distributed/loop_gpu.cu
+    src/3D/shared/loop_gpu.cpp
+    src/3D/distributed/slab_gpu.cu)
 endif()
 
 add_library(hpxfft STATIC ${SOURCE_FILES})

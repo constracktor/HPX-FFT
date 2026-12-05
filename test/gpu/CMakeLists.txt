@@ -7,18 +7,20 @@ foreach(name gpu_kernels cufft_adapter shared_loop_gpu_2d shared_loop_gpu_3d)
   set_tests_properties(test_${name} PROPERTIES LABELS gpu SKIP_RETURN_CODE 4)
 endforeach()
 
-# the distributed GPU loop on several localities (one process per locality, one
+# the distributed GPU loops on several localities (one process per locality, one
 # GPU each when the node has enough GPUs, otherwise the localities share them)
-add_executable(test_distributed_gpu_2d test_distributed_gpu_2d.cpp)
-target_link_libraries(
-  test_distributed_gpu_2d
-  PRIVATE HPXFFT::hpxfft CUDA::cudart
-  PUBLIC HPX::hpx)
+foreach(name distributed_gpu_2d distributed_gpu_3d)
+  add_executable(test_${name} test_${name}.cpp)
+  target_link_libraries(
+    test_${name}
+    PRIVATE HPXFFT::hpxfft CUDA::cudart
+    PUBLIC HPX::hpx)
+endforeach()
 
-function(add_gpu_distributed_test name localities)
-  add_test(NAME ${name}
-           COMMAND ${CMAKE_CURRENT_LIST_DIR}/run_gpu_localities.sh
-                   ${localities} $<TARGET_FILE:test_distributed_gpu_2d> ${ARGN})
+# test name, test program, localities, then the arguments of the program
+function(add_gpu_distributed_test name program localities)
+  add_test(NAME ${name} COMMAND ${CMAKE_CURRENT_LIST_DIR}/run_gpu_localities.sh
+                                ${localities} $<TARGET_FILE:${program}> ${ARGN})
   set_tests_properties(
     ${name}
     PROPERTIES TIMEOUT
@@ -31,8 +33,8 @@ function(add_gpu_distributed_test name localities)
                4)
 endfunction()
 
-# case "nx,ny": ny / 2 + 1 (5, 5, 6, 8 here) need not be divisible by the number
-# of localities
+# 2D, case "nx,ny": ny / 2 + 1 (5, 5, 6, 8 here) need not be divisible by the
+# number of localities
 foreach(l 1 2 4)
   foreach(case "8,8" "8,10" "8,14" "40,37" "40,34")
     string(REPLACE "," ";" dims ${case})
@@ -40,8 +42,13 @@ foreach(l 1 2 4)
     list(GET dims 1 ny)
     foreach(tr 0 1)
       add_gpu_distributed_test(
-        gpu_dist_2d_L${l}_${nx}x${ny}_p2p_t${tr} ${l} --nx=${nx} --ny=${ny}
-        --run=p2p --transposed=${tr})
+        gpu_dist_2d_L${l}_${nx}x${ny}_p2p_t${tr}
+        test_distributed_gpu_2d
+        ${l}
+        --nx=${nx}
+        --ny=${ny}
+        --run=p2p
+        --transposed=${tr})
     endforeach()
   endforeach()
 endforeach()
@@ -52,14 +59,93 @@ foreach(case "12,9" "12,14")
   list(GET dims 1 ny)
   foreach(tr 0 1)
     add_gpu_distributed_test(
-      gpu_dist_2d_L3_${nx}x${ny}_all_to_all_t${tr} 3 --nx=${nx} --ny=${ny}
-      --run=all_to_all --transposed=${tr})
+      gpu_dist_2d_L3_${nx}x${ny}_all_to_all_t${tr}
+      test_distributed_gpu_2d
+      3
+      --nx=${nx}
+      --ny=${ny}
+      --run=all_to_all
+      --transposed=${tr})
   endforeach()
 endforeach()
-add_gpu_distributed_test(gpu_dist_2d_L4_40x37_all_to_all_t0 4 --nx=40 --ny=37
-                         --run=all_to_all --transposed=0)
+add_gpu_distributed_test(
+  gpu_dist_2d_L4_40x37_all_to_all_t0
+  test_distributed_gpu_2d
+  4
+  --nx=40
+  --ny=37
+  --run=all_to_all
+  --transposed=0)
 # rejected on every locality: unknown flag, all_to_all below three localities
-add_gpu_distributed_test(gpu_dist_reject_unknown_flag 2 --nx=8 --ny=6
-                         --run=scatter --expect_throw=1)
-add_gpu_distributed_test(gpu_dist_reject_all_to_all_L2 2 --nx=8 --ny=6
-                         --run=all_to_all --expect_throw=1)
+add_gpu_distributed_test(
+  gpu_dist_reject_unknown_flag
+  test_distributed_gpu_2d
+  2
+  --nx=8
+  --ny=6
+  --run=scatter
+  --expect_throw=1)
+add_gpu_distributed_test(
+  gpu_dist_reject_all_to_all_L2
+  test_distributed_gpu_2d
+  2
+  --nx=8
+  --ny=6
+  --run=all_to_all
+  --expect_throw=1)
+
+# 3D slab, case "nx,ny,nz": uneven y blocks (13, 7, 6 rows), odd and even nz
+foreach(l 1 2 3 4)
+  foreach(case "12,12,10" "12,13,10" "12,7,9" "12,6,8")
+    string(REPLACE "," ";" dims ${case})
+    list(GET dims 0 nx)
+    list(GET dims 1 ny)
+    list(GET dims 2 nz)
+    foreach(tr 0 1)
+      add_gpu_distributed_test(
+        gpu_dist_3d_slab_L${l}_${nx}x${ny}x${nz}_p2p_t${tr}
+        test_distributed_gpu_3d
+        ${l}
+        --nx=${nx}
+        --ny=${ny}
+        --nz=${nz}
+        --run=p2p
+        --transposed=${tr})
+    endforeach()
+  endforeach()
+endforeach()
+foreach(case "12,13,10" "12,7,9")
+  string(REPLACE "," ";" dims ${case})
+  list(GET dims 0 nx)
+  list(GET dims 1 ny)
+  list(GET dims 2 nz)
+  foreach(tr 0 1)
+    add_gpu_distributed_test(
+      gpu_dist_3d_slab_L3_${nx}x${ny}x${nz}_all_to_all_t${tr}
+      test_distributed_gpu_3d
+      3
+      --nx=${nx}
+      --ny=${ny}
+      --nz=${nz}
+      --run=all_to_all
+      --transposed=${tr})
+  endforeach()
+endforeach()
+add_gpu_distributed_test(
+  gpu_dist_3d_slab_L4_40x37x30_p2p_t0
+  test_distributed_gpu_3d
+  4
+  --nx=40
+  --ny=37
+  --nz=30
+  --run=p2p
+  --transposed=0)
+add_gpu_distributed_test(
+  gpu_dist_3d_slab_reject_all_to_all_L2
+  test_distributed_gpu_3d
+  2
+  --nx=8
+  --ny=6
+  --nz=10
+  --run=all_to_all
+  --expect_throw=1)
