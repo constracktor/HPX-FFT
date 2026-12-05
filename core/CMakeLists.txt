@@ -17,6 +17,11 @@ set(SOURCE_FILES
     src/3D/distributed/loop_slab.cpp
     src/3D/distributed/loop_pencil.cpp)
 
+if(HPXFFT_WITH_CUDA)
+  list(APPEND SOURCE_FILES src/util/adapter_cufft.cpp src/util/gpu_kernels.cu
+       src/2D/shared/loop_gpu.cpp src/2D/distributed/loop_gpu.cu)
+endif()
+
 add_library(hpxfft STATIC ${SOURCE_FILES})
 
 # Add them as PRIVATE sources here so they show up in project files Can't use
@@ -30,6 +35,18 @@ target_sources(hpxfft PRIVATE ${header_files})
 target_link_libraries(hpxfft PUBLIC HPX::hpx)
 # Link FFTW backend
 target_link_libraries(hpxfft PUBLIC PkgConfig::FFTW)
+
+if(HPXFFT_WITH_CUDA)
+  # cuFFT backend: the kernels are plain CUDA (no HPX headers), everything that
+  # uses HPX is compiled by the host compiler
+  target_link_libraries(hpxfft PUBLIC CUDA::cufft CUDA::cudart)
+  target_compile_definitions(hpxfft PUBLIC HPXFFT_HAVE_CUDA)
+  if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    set_property(TARGET hpxfft PROPERTY CUDA_ARCHITECTURES 80)
+  endif()
+  set_property(TARGET hpxfft PROPERTY CUDA_STANDARD 20)
+  set_property(TARGET hpxfft PROPERTY CUDA_SEPARABLE_COMPILATION OFF)
+endif()
 
 # Include directories
 target_include_directories(
