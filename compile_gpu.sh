@@ -7,11 +7,13 @@
 #   CUDA_HOME          CUDA toolkit >= 12.4 (default: /usr/local/cuda)
 #   CUDA_ARCHITECTURES e.g. 80 for A100 (default 80)
 #   CUDA_HOST_COMPILER host compiler of nvcc (default: the C++ compiler of CMake)
+#   BUILD_DIR, INSTALL_DIR  default build_gpu and ./install_gpu
+#   CMAKE_EXTRA_ARGS   more arguments for cmake, e.g. -DMPI_CXX_LIB_NAMES=mpi to find a particular MPI
 cd "${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}" || exit 1
 CUDA_HOME=${CUDA_HOME:-/usr/local/cuda}
 export PATH=$CUDA_HOME/bin:$PATH
-BUILD_DIR=build_gpu
-INSTALL_DIR=$(pwd)/install_gpu
+BUILD_DIR=${BUILD_DIR:-build_gpu}
+INSTALL_DIR=${INSTALL_DIR:-$(pwd)/install_gpu}
 rm -rf $INSTALL_DIR
 rm -rf $BUILD_DIR && mkdir $BUILD_DIR && cd $BUILD_DIR || exit 1
 cmake .. -Wno-dev -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$INSTALL_DIR \
@@ -19,6 +21,6 @@ cmake .. -Wno-dev -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$INSTALL_DIR
     -DCMAKE_CUDA_COMPILER=$CUDA_HOME/bin/nvcc \
     -DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHITECTURES:-80} \
     ${HPX_DIR:+-DHPX_DIR=$HPX_DIR} \
-    ${CUDA_HOST_COMPILER:+-DCMAKE_CUDA_HOST_COMPILER=$CUDA_HOST_COMPILER} || exit 1
+    ${CUDA_HOST_COMPILER:+-DCMAKE_CUDA_HOST_COMPILER=$CUDA_HOST_COMPILER} ${CMAKE_EXTRA_ARGS} || exit 1
 make -j || exit 1
 make install

@@ -75,7 +75,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
             runtime_file << "n_threads;n_x;n_y;n_localities;run_flag;transposed_out;total;initialization;";
             for (const char *k : keys)
             {
-                runtime_file << k << ";";
+                runtime_file << (std::string(k) == "total" ? "fft_total" : k) << ";";
             }
             runtime_file << "\n";
         }

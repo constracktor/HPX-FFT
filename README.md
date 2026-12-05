@@ -100,7 +100,10 @@ hpx package describe that setup.
   `hpxfft_distributed_loop_gpu_2d` and `hpxfft_distributed_loop_gpu_3d_slab` (`--run=p2p|all_to_all --device=<n>`), and
   the plain cuFFT reference `examples/cufft/cufft_2d.cu`. Start one locality per GPU, e.g.
   `srun --mpi=pmix -n 4 --gpus-per-task=1 --gpu-bind=single:1 hpxfft_distributed_loop_gpu_2d --nx=16384 --ny=16384`.
-  Transports: `--hpx:ini=hpx.parcel.mpi.device_memory=1|0`, `--hpx:ini=hpx.parcel.device_conduit=ucx|nccl`.
+  Transports: `--hpx:ini=hpx.parcel.mpi.device_memory=1|0`, `--hpx:ini=hpx.parcel.device_conduit=ucx|nccl`. On 4 A100
+  (NVLink) the CUDA-aware MPI parcelport and the UCX conduit move 128 MiB rows at 33-66 GB/s per GPU against 2-3 GB/s with
+  HPX's host staging, and the full 2D 16384^2 transform is 3.5-4x faster (numbers and the build of a CUDA-aware Open MPI/UCX
+  in `spike/README.md`).
 - Tests: `ctest -L gpu` (they skip themselves without a CUDA device); the multi-locality ones are
   `gpu_dist_*` (run on 1 to 4 localities, sharing the GPUs of the node if it has fewer).
 - Benchmarks: `benchmark/gpu_benchmark.sh shared` and `gpu_benchmark.sh strong|weak p2p|all_to_all
