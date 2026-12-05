@@ -71,9 +71,17 @@ int main(int argc, char **argv)
     CUFFT_CHECK(cufftMpAttachComm(plan, CUFFT_COMM_MPI, &comm));
     if (!c2c)
     {
-        // r2c: input distributed along x, output along y
-        CUFFT_CHECK(
-            cufftXtSetSubformatDefault(plan, CUFFT_XT_FORMAT_DISTRIBUTED_INPUT, CUFFT_XT_FORMAT_DISTRIBUTED_OUTPUT));
+        // r2c: the 3D plans use the flexible distributed formats (input along x, output along y); the 2D plan only
+        // supports the built-in in-place input (x slabs) and the shuffled output (y slabs)
+        if (nz > 0)
+        {
+            CUFFT_CHECK(cufftXtSetSubformatDefault(
+                plan, CUFFT_XT_FORMAT_DISTRIBUTED_INPUT, CUFFT_XT_FORMAT_DISTRIBUTED_OUTPUT));
+        }
+        else
+        {
+            CUFFT_CHECK(cufftXtSetSubformatDefault(plan, CUFFT_XT_FORMAT_INPLACE, CUFFT_XT_FORMAT_INPLACE_SHUFFLED));
+        }
     }
     if (nz > 0)
     {
@@ -112,6 +120,18 @@ int main(int argc, char **argv)
     }
     for (int it = 0; it < iters + 1; ++it)
     {
+        if (it > 0 && !c2c && nz == 0)
+        {
+            // the 2D r2c transforms in place from the x slab layout into the shuffled y slab layout: restore the input
+            // (zeros, outside of the timed region) before the next transform
+            for (int i = 0; i < desc->descriptor->nGPUs; ++i)
+            {
+                CUDA_CHECK(cudaMemset(desc->descriptor->data[i], 0, desc->descriptor->size[i]));
+            }
+            CUDA_CHECK(cudaDeviceSynchronize());
+            // the descriptor records the layout of its data: after the transform it holds the shuffled output
+            desc->subFormat = CUFFT_XT_FORMAT_INPLACE;
+        }
         MPI_Barrier(MPI_COMM_WORLD);
         CUDA_CHECK(cudaEventRecord(e0, stream));
         CUFFT_CHECK(cufftXtExecDescriptor(plan, desc, desc, CUFFT_FORWARD));
