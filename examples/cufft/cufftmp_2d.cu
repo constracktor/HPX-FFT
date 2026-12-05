@@ -47,6 +47,7 @@ int main(int argc, char **argv)
     const int ny = argc > 2 ? std::atoi(argv[2]) : 1024;
     const int iters = argc > 3 ? std::atoi(argv[3]) : 10;
     const std::string kind = argc > 4 ? argv[4] : "c2c";  // c2c (double), r2c (double), r2c32 (single precision)
+    const int nz = argc > 6 ? std::atoi(argv[6]) : 0;     // > 0: a 3D transform
     const bool c2c = kind == "c2c";
     const cufftType type = c2c ? CUFFT_Z2Z : (kind == "r2c32" ? CUFFT_R2C : CUFFT_D2Z);
     // optional 5th argument "distributed": the distributed-input descriptor format instead of the in-place one
@@ -74,7 +75,14 @@ int main(int argc, char **argv)
         CUFFT_CHECK(
             cufftXtSetSubformatDefault(plan, CUFFT_XT_FORMAT_DISTRIBUTED_INPUT, CUFFT_XT_FORMAT_DISTRIBUTED_OUTPUT));
     }
-    CUFFT_CHECK(cufftMakePlan2d(plan, nx, ny, type, &workspace));
+    if (nz > 0)
+    {
+        CUFFT_CHECK(cufftMakePlan3d(plan, nx, ny, nz, type, &workspace));
+    }
+    else
+    {
+        CUFFT_CHECK(cufftMakePlan2d(plan, nx, ny, type, &workspace));
+    }
     cudaLibXtDesc *desc = nullptr;
     CUFFT_CHECK(cufftXtMalloc(plan, &desc, inplace ? CUFFT_XT_FORMAT_INPLACE : CUFFT_XT_FORMAT_DISTRIBUTED_INPUT));
     // zero the local data of the descriptor
@@ -83,10 +91,15 @@ int main(int argc, char **argv)
         CUDA_CHECK(cudaMemset(desc->descriptor->data[i], 0, desc->descriptor->size[i]));
     }
     // c2c: a unit impulse at the first point of rank 0 must give 1 + 0i at every output point (whatever the layout)
-    if (c2c && rank == 0)
+    if (rank == 0)
     {
         const double one[2] = { 1.0, 0.0 };
-        CUDA_CHECK(cudaMemcpy(desc->descriptor->data[0], one, sizeof(one), cudaMemcpyHostToDevice));
+        const float one32[2] = { 1.0f, 0.0f };
+        const bool single = type == CUFFT_R2C;
+        CUDA_CHECK(cudaMemcpy(desc->descriptor->data[0],
+                              single ? (const void *) one32 : (const void *) one,
+                              single ? sizeof(one32) : sizeof(one),
+                              cudaMemcpyHostToDevice));
     }
     CUDA_CHECK(cudaDeviceSynchronize());
     MPI_Barrier(MPI_COMM_WORLD);
@@ -104,23 +117,28 @@ int main(int argc, char **argv)
         CUFFT_CHECK(cufftXtExecDescriptor(plan, desc, desc, CUFFT_FORWARD));
         CUDA_CHECK(cudaEventRecord(e1, stream));
         CUDA_CHECK(cudaEventSynchronize(e1));
-        if (c2c && it == 0)
+        if (it == 0 && type != CUFFT_R2C)
         {
+            // the output holds 1 + 0i at every point of the (padded) local block; r2c may leave padding unset: report
+            // the fraction
             const std::size_t count = desc->descriptor->size[0] / sizeof(double2);
             std::vector<double2> out(count);
             CUDA_CHECK(
                 cudaMemcpy(out.data(), desc->descriptor->data[0], count * sizeof(double2), cudaMemcpyDeviceToHost));
-            double worst = 0.0;
+            std::size_t good = 0;
             for (const double2 &v : out)
             {
-                worst = std::max(worst, std::max(std::abs(v.x - 1.0), std::abs(v.y)));
+                good += (std::abs(v.x - 1.0) < 1e-9 && std::abs(v.y) < 1e-9);
             }
-            double all_worst = 0.0;
-            MPI_Reduce(&worst, &all_worst, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+            double frac = double(good) / double(count), min_frac = 0.0;
+            MPI_Reduce(&frac, &min_frac, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD);
             if (rank == 0)
             {
                 std::fprintf(
-                    stderr, "impulse check: max deviation %g (%s)\n", all_worst, all_worst < 1e-9 ? "ok" : "WRONG");
+                    stderr,
+                    "impulse check: fraction of output points equal to 1 + 0i: %g%s\n",
+                    min_frac,
+                    c2c ? (min_frac > 0.999999 ? " (ok)" : " (WRONG)") : " (r2c: the descriptor may include padding)");
             }
         }
         float ms = 0.0f;
