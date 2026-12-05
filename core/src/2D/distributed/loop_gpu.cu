@@ -108,6 +108,11 @@ void hpxfft::fft2D::distributed::loop_gpu::initialize(
     m.num_localities = hpx::get_num_localities(hpx::launch::sync);
     m.n_x_local = m.host_values.n_row();
     m.dim_c_x = m.n_x_local * m.num_localities;
+    if (m.host_values.n_col() % 2 != 0)
+    {
+        // the rows are addressed in whole complex values (the upload copies all n_col values of a row)
+        throw std::invalid_argument("the row length of the data (2 * (ny / 2 + 1) values) must be even");
+    }
     m.dim_c_y = m.host_values.n_col() / 2;
     m.dim_r_y = hpxfft::util::real_length(m.dim_c_y, ny, "ny");
     if (m.dim_c_y < m.num_localities)

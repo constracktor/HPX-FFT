@@ -85,6 +85,15 @@ add_gpu_distributed_test(
   --ny=6
   --run=scatter
   --expect_throw=1)
+# an odd row length is not a whole number of complex values
+add_gpu_distributed_test(
+  gpu_dist_reject_odd_row
+  test_distributed_gpu_2d
+  2
+  --nx=8
+  --ny=10
+  --odd_row=1
+  --expect_throw=1)
 add_gpu_distributed_test(
   gpu_dist_reject_all_to_all_L2
   test_distributed_gpu_2d

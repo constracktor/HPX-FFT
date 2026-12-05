@@ -34,10 +34,12 @@ int hpx_main(hpx::program_options::variables_map &vm)
         cudaGetDeviceCount(&ndev);
         const int device = ndev > 0 ? static_cast<int>(me % ndev) : 0;
         const std::size_t nxl = nx / nl, x0 = me * nxl;
-        hpxfft::fft2D::distributed::loop_gpu::vector_2d v(nxl, 2 * dcy);
+        // --odd_row: one more value per row (an odd row length is not a whole number of complex values)
+        const std::size_t n_col = vm["odd_row"].as<bool>() ? 2 * dcy + 1 : 2 * dcy;
+        hpxfft::fft2D::distributed::loop_gpu::vector_2d v(nxl, n_col);
         for (std::size_t i = 0; i < nxl; ++i)
         {
-            for (std::size_t j = 0; j < 2 * dcy; ++j)
+            for (std::size_t j = 0; j < n_col; ++j)
             {
                 v(i, j) = j < ny ? reference::input_value(x0 + i, j, 0) : kPad;
             }
@@ -149,7 +151,8 @@ int main(int argc, char **argv)
         "transposed", po::value<bool>()->default_value(false), "transposed output")(
         "expect_throw", po::value<bool>()->default_value(false), "initialize must be rejected")(
         "sync", po::value<bool>()->default_value(false), "barrier after the upload")(
-        "overlap", po::value<bool>()->default_value(false), "another object lives until before the transform");
+        "overlap", po::value<bool>()->default_value(false), "another object lives until before the transform")(
+        "odd_row", po::value<bool>()->default_value(false), "rows of an odd number of values");
     hpx::init_params p;
     p.desc_cmdline = desc;
     // run hpx_main on every locality
