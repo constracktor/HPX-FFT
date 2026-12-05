@@ -10,6 +10,7 @@
 #include <cuda_runtime.h>
 #include <hpx/hpx_init.hpp>
 #include <hpx/modules/program_options.hpp>
+#include <optional>
 #include <string>
 
 namespace
@@ -41,6 +42,14 @@ int hpx_main(hpx::program_options::variables_map &vm)
                 v(i, j) = j < ny ? reference::input_value(x0 + i, j, 0) : kPad;
             }
         }
+        // --overlap: another object, initialized before f and destroyed before the transform of f (it must not take
+        // the polling of the CUDA events away from f)
+        std::optional<hpxfft::fft2D::distributed::loop_gpu> earlier;
+        if (vm["overlap"].as<bool>())
+        {
+            earlier.emplace();
+            earlier->initialize(v, run, "estimate", ny, device);
+        }
         hpxfft::fft2D::distributed::loop_gpu f;
         f.set_transposed_output(transposed);
         f.set_synchronize_after_upload(vm["sync"].as<bool>());
@@ -54,6 +63,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
             initialized = false;
             what = std::string("rejected: ") + e.what();
         }
+        earlier.reset();
         if (expect_throw)
         {
             ok = !initialized;
@@ -138,7 +148,8 @@ int main(int argc, char **argv)
         "run", po::value<std::string>()->default_value("p2p"), "p2p | all_to_all")(
         "transposed", po::value<bool>()->default_value(false), "transposed output")(
         "expect_throw", po::value<bool>()->default_value(false), "initialize must be rejected")(
-        "sync", po::value<bool>()->default_value(false), "barrier after the upload");
+        "sync", po::value<bool>()->default_value(false), "barrier after the upload")(
+        "overlap", po::value<bool>()->default_value(false), "another object lives until before the transform");
     hpx::init_params p;
     p.desc_cmdline = desc;
     // run hpx_main on every locality

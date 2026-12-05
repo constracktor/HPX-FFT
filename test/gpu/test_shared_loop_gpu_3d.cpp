@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <hpx/hpx_init.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -59,6 +60,19 @@ int entrypoint(int, char **)
             // one transform per initialize
             CHECK_THROWS_AS(fft.fft_3d_r2c(), std::logic_error);
         }
+    }
+    // overlapping lifetimes: destroying one object must not stop the polling of the CUDA events that another live
+    // object waits on (its futures would never become ready)
+    {
+        std::optional<loop_gpu> first(std::in_place);
+        first->initialize(vector_3d(4, 4, 6, 1.0), "estimate", 4);
+        loop_gpu second;
+        second.initialize(vector_3d(2, 3, 6, 1.0), "estimate", 4);
+        first.reset();
+        // a constant input of ones: all of it in the zero frequency
+        const vector_3d out = second.fft_3d_r2c();
+        CHECK(std::abs(out(0, 0, 0) - 24.0) < 1e-12);
+        CHECK(std::abs(out(1, 2, 2)) < 1e-12);
     }
     {
         loop_gpu fft;

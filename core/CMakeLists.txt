@@ -22,6 +22,7 @@ if(HPXFFT_WITH_CUDA)
     APPEND
     SOURCE_FILES
     src/util/adapter_cufft.cpp
+    src/util/cuda_polling.cpp
     src/util/gpu_kernels.cu
     src/util/device_mailbox.cu
     src/2D/shared/loop_gpu.cpp

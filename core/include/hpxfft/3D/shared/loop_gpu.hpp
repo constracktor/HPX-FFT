@@ -3,15 +3,14 @@
 #define hpxfft_shared_loop_gpu_3D_H_INCLUDED
 
 #include "../../util/adapter_cufft.hpp"
+#include "../../util/cuda_polling.hpp"
 #include "../../util/cuda_stream.hpp"
 #include "../../util/device_buffer.hpp"
 #include "../../util/measurement.hpp"  // for hpxfft::util::get_measurement
 #include "../../util/real.hpp"
 #include "../../util/vector_3d.hpp"  // for hpxfft::util::vector_3d
-#include <hpx/async_cuda/cuda_polling_helper.hpp>
 #include <hpx/future.hpp>
 #include <map>
-#include <optional>
 #include <string>
 
 namespace hpxfft::fft3D::shared
@@ -55,7 +54,7 @@ struct loop_gpu
     vector_3d host_values_;
     hpxfft::util::cuda_event ev_start_, ev_h2d_, ev_z_, ev_y_, ev_x_, ev_d2h_;
     std::map<std::string, real> measurements_;
-    std::optional<hpx::cuda::experimental::enable_user_polling> polling_;
+    hpxfft::util::cuda_polling polling_;
     bool fused_ = true;
     bool ready_ = false;
 };

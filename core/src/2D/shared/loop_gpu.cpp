@@ -51,7 +51,7 @@ void hpxfft::fft2D::shared::loop_gpu::initialize(
     if (!polling_)
     {
         // futures of CUDA events need the polling loop (HPX masters before the automatic polling)
-        polling_.emplace();
+        polling_ = hpxfft::util::cuda_polling::acquire();
     }
     // plans
     hpx::chrono::high_resolution_timer t;

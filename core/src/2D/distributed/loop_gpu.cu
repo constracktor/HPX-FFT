@@ -5,6 +5,7 @@
 #include "../../../include/hpxfft/util/check_shape.hpp"
 #include "../../../include/hpxfft/util/comm_basename.hpp"
 #include "../../../include/hpxfft/util/comm_flag.hpp"
+#include "../../../include/hpxfft/util/cuda_polling.hpp"
 #include "../../../include/hpxfft/util/cuda_stream.hpp"
 #include "../../../include/hpxfft/util/device_buffer.hpp"
 #include "../../../include/hpxfft/util/device_exchange.hpp"
@@ -15,7 +16,6 @@
 #include <cstdlib>
 #include <functional>
 #include <hpx/async_cuda/cuda_future.hpp>
-#include <hpx/async_cuda/cuda_polling_helper.hpp>
 #include <hpx/hpx_init.hpp>
 #include <hpx/modules/collectives.hpp>
 #include <hpx/modules/thrust.hpp>
@@ -54,7 +54,7 @@ struct hpxfft::fft2D::distributed::loop_gpu::impl
     vector_2d host_trans;
     hpxfft::util::cuda_event ev_start, ev_h2d, ev_r2c, ev_pack1, ev_pre_c2c, ev_c2c, ev_pack2, ev_pre_d2h, ev_d2h;
     std::map<std::string, real> measurements;
-    std::optional<hpx::cuda::experimental::enable_user_polling> polling;
+    hpxfft::util::cuda_polling polling;
     std::optional<hpx::distributed::barrier> barrier;  // after the upload, see set_synchronize_after_upload
     hpxfft::util::device_exchange ex;                  // owns the receive streams and the communicator
     hpx::chrono::high_resolution_timer t = hpx::chrono::high_resolution_timer();
@@ -145,7 +145,7 @@ void hpxfft::fft2D::distributed::loop_gpu::initialize(
     if (!m.polling)
     {
         // futures of CUDA events need the polling loop
-        m.polling.emplace();
+        m.polling = hpxfft::util::cuda_polling::acquire();
     }
     // plans
     hpx::chrono::high_resolution_timer timer;

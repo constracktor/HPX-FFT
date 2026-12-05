@@ -4,13 +4,13 @@
 #include "../../../include/hpxfft/util/check_shape.hpp"
 #include "../../../include/hpxfft/util/comm_basename.hpp"
 #include "../../../include/hpxfft/util/comm_flag.hpp"
+#include "../../../include/hpxfft/util/cuda_polling.hpp"
 #include "../../../include/hpxfft/util/cuda_stream.hpp"
 #include "../../../include/hpxfft/util/device_buffer.hpp"
 #include "../../../include/hpxfft/util/device_exchange.hpp"
 #include "../../../include/hpxfft/util/gpu_kernels.hpp"
 #include "../../../include/hpxfft/util/measurement.hpp"
 #include "../../../include/hpxfft/util/real_length.hpp"
-#include <hpx/async_cuda/cuda_polling_helper.hpp>
 #include <hpx/hpx_init.hpp>
 #include <hpx/timing/high_resolution_timer.hpp>
 #include <optional>
@@ -41,7 +41,7 @@ struct hpxfft::fft3D::distributed::slab_gpu::impl
     vector_3d host_values;
     hpxfft::util::cuda_event ev_start, ev_h2d, ev_z, ev_y, ev_pack1, ev_pre_x, ev_x, ev_pack2, ev_pre_d2h, ev_d2h;
     std::map<std::string, real> measurements;
-    std::optional<hpx::cuda::experimental::enable_user_polling> polling;
+    hpxfft::util::cuda_polling polling;
     std::optional<hpx::distributed::barrier> barrier;  // after the upload, see set_synchronize_after_upload
     hpxfft::util::device_exchange ex;
     hpx::chrono::high_resolution_timer t = hpx::chrono::high_resolution_timer();
@@ -140,7 +140,7 @@ void hpxfft::fft3D::distributed::slab_gpu::initialize(
     }
     if (!m.polling)
     {
-        m.polling.emplace();
+        m.polling = hpxfft::util::cuda_polling::acquire();
     }
     hpx::chrono::high_resolution_timer timer;
     const int xl = static_cast<int>(m.n_x_local), ny = static_cast<int>(m.dim_c_y), dcz = static_cast<int>(m.dim_c_z),

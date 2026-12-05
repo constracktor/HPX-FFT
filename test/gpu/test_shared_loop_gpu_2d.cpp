@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <hpx/hpx_init.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -90,6 +91,24 @@ int entrypoint(int, char **)
         fft.fft_2d_r2c_device().get();
         const vector_2d out = fft.download().get();
         CHECK(max_error_vs_reference(out, 16, 22) < 1e-9);
+    }
+    // overlapping lifetimes: destroying one object must not stop the polling of the CUDA events that another live
+    // object waits on (its futures would never become ready)
+    {
+        std::optional<loop_gpu> first(std::in_place);
+        first->initialize(make_input(8, 10), "estimate", 10);
+        loop_gpu second;
+        second.initialize(make_input(12, 10), "estimate", 10);
+        first.reset();
+        CHECK(max_error_vs_reference(second.fft_2d_r2c(), 12, 10) < 1e-9);
+    }
+    // nor destroying a moved-from object
+    {
+        std::optional<loop_gpu> source(std::in_place);
+        source->initialize(make_input(9, 14), "estimate", 14);
+        loop_gpu moved(std::move(*source));
+        source.reset();
+        CHECK(max_error_vs_reference(moved.fft_2d_r2c(), 9, 14) < 1e-9);
     }
     // one transform per initialize, steps in order
     {

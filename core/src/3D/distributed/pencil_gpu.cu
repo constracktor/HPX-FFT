@@ -4,6 +4,7 @@
 #include "../../../include/hpxfft/util/check_shape.hpp"
 #include "../../../include/hpxfft/util/comm_basename.hpp"
 #include "../../../include/hpxfft/util/comm_flag.hpp"
+#include "../../../include/hpxfft/util/cuda_polling.hpp"
 #include "../../../include/hpxfft/util/cuda_stream.hpp"
 #include "../../../include/hpxfft/util/device_buffer.hpp"
 #include "../../../include/hpxfft/util/device_exchange.hpp"
@@ -11,7 +12,6 @@
 #include "../../../include/hpxfft/util/measurement.hpp"
 #include "../../../include/hpxfft/util/real_length.hpp"
 #include <cmath>
-#include <hpx/async_cuda/cuda_polling_helper.hpp>
 #include <hpx/hpx_init.hpp>
 #include <hpx/timing/high_resolution_timer.hpp>
 #include <optional>
@@ -47,7 +47,7 @@ struct hpxfft::fft3D::distributed::pencil_gpu::impl
     vector_3d host_values;
     std::vector<hpxfft::util::cuda_event> ev;
     std::map<std::string, real> measurements;
-    std::optional<hpx::cuda::experimental::enable_user_polling> polling;
+    hpxfft::util::cuda_polling polling;
     std::optional<hpx::distributed::barrier> barrier;  // after the upload, see set_synchronize_after_upload
     hpxfft::util::device_exchange ex_a, ex_b;
     hpx::chrono::high_resolution_timer t = hpx::chrono::high_resolution_timer();
@@ -161,7 +161,7 @@ void hpxfft::fft3D::distributed::pencil_gpu::initialize(
     }
     if (!m.polling)
     {
-        m.polling.emplace();
+        m.polling = hpxfft::util::cuda_polling::acquire();
     }
     hpx::chrono::high_resolution_timer timer;
     const int xl = static_cast<int>(m.xl), yl = static_cast<int>(m.yl), ny = static_cast<int>(m.ny),

@@ -278,3 +278,13 @@ add_gpu_distributed_test(
   --nz=13
   --run=mailbox
   --sync=1)
+
+# two objects with overlapping lifetimes: the first one is destroyed before the transform of the second one
+add_gpu_distributed_test(
+  gpu_dist_2d_L2_40x37_p2p_overlap
+  test_distributed_gpu_2d
+  2
+  --nx=40
+  --ny=37
+  --run=p2p
+  --overlap=1)

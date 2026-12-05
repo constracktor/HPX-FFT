@@ -46,7 +46,7 @@ void hpxfft::fft3D::shared::loop_gpu::initialize(
     ev_d2h_ = hpxfft::util::cuda_event(true);
     if (!polling_)
     {
-        polling_.emplace();
+        polling_ = hpxfft::util::cuda_polling::acquire();
     }
     hpx::chrono::high_resolution_timer t;
     const int nx = static_cast<int>(dim_c_x_), ny = static_cast<int>(dim_c_y_), dcz = static_cast<int>(dim_c_z_);
