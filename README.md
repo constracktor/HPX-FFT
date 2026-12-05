@@ -46,6 +46,34 @@ use HPX 2.0.0 (`cxxstd=20`) with GCC 14.2.0 and `networking=all`, so both can ru
 nasrin and CI environments are maintained; `hpxfft_x86_epyc.yaml` and `hpxfft_arm_ookami.yaml` are the unchanged
 v0.1.0 files (HPX 1.11) and are not used by the scripts.
 
+### HPX with all five parcelports (OpenSHMEM and GASNet)
+
+HPX master has the TCP, MPI and LCI parcelports; the OpenSHMEM (PR 7519) and GASNet (PR 7655) parcelports are
+separate pull requests. A build of HPX with both merged into master, with GASNet-EX (PAR mode, `-fPIC`, conduits ibv,
+mpi, smp and udp), an Open MPI with OSHMEM over UCX 1.18.1 (`+thread_multiple`), FFTW and P3DFFT++ is installed in
+`/work/alex/git_workspace/hpx-all-parcelports` and linked from `~/hpx_parcelports/hpx-all-parcelports`. Source its
+`env.sh` before the compile scripts; they then use this HPX instead of a spack environment:
+```
+source ~/hpx_parcelports/hpx-all-parcelports/env.sh
+./compile.sh && ./compile_hpxfft_examples.sh && ./compile_fftw_examples.sh && ./compile_tests.sh
+```
+`env.sh` sets `HPX_DIR`, `PKG_CONFIG_PATH` (HPX's CMake config finds GASNet-EX and OpenSHMEM again through pkg-config),
+`CMAKE_PREFIX_PATH`, `PATH` and `LD_LIBRARY_PATH`. Every run enables one parcelport as the bootstrap and switches the
+others off (`ini` below is the same set of options as for the MPI parcelport):
+```
+ini() { for p in tcp mpi lci lcw openshmem gasnet; do [ $p = $1 ] && echo -n "--hpx:ini=hpx.parcel.$p.enable=1 --hpx:ini=hpx.parcel.$p.priority=1000 " || echo -n "--hpx:ini=hpx.parcel.$p.enable!=0 "; done; echo "--hpx:ini=hpx.parcel.bootstrap=$1 --hpx:ini=hpx.max_idle_loop_count=0"; }
+srun --mpi=pmix -N2 -n2 ./app $(ini tcp)    # also mpi and lci
+oshrun -n 2 --map-by ppr:1:node --bind-to none --mca osc ucx -x SMA_SYMMETRIC_SIZE=1G -x LD_LIBRARY_PATH ./app $(ini openshmem) --hpx:ignore-batch-env
+GASNET_IBV_SPAWNER=mpi GASNET_PHYSMEM_MAX='167 GB' mpirun -n 2 --map-by ppr:1:node --bind-to none -x GASNET_IBV_SPAWNER -x GASNET_PHYSMEM_MAX -x LD_LIBRARY_PATH ./app $(ini gasnet) --hpx:ignore-batch-env
+```
+The OpenSHMEM parcelport of PR 7519 initializes OpenSHMEM in every process of a build that contains it, which hangs
+plain TCP runs with more than one locality (also the HPX-FFT test launcher); this HPX starts it only when it is enabled
+and bootstraps the job (`hpx.parcel.bootstrap=openshmem`, like the GASNet parcelport), and `hpxrun.py -p openshmem` sets
+that. A distributed hello world over each of the five parcelports on two buran nodes passes with these commands
+(`hpx-all-parcelports/smoke`). Do not pass `--mca sshmem_base_start_address 0` (which `hpxrun.py -r oshrun` adds) to this
+Open MPI: SHMEM initialization fails with it. `GASNET_PHYSMEM_MAX` avoids a 30 second probe of the pinnable memory at
+start-up.
+
 ## How to Compile HPX-FFT
 
 We provide simple compilation scripts. On known machines (buran and nasrin) they load GCC 14.2.0 and
