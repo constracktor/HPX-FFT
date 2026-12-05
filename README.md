@@ -104,7 +104,10 @@ hpx package describe that setup.
 - `spike/dv_exchange.cu` measures the exchange of `device_vector` rows between localities (bandwidth, content, device of
   the received memory) for the per-peer channel and for `all_to_all`.
 
-Limitations: double precision only; 2D only (no 3D GPU variant yet); the scatter and agas variants have no GPU version;
+Also available: `hpxfft::fft3D::shared::loop_gpu` (3D, one GPU, `fft_3d_r2c()`). Limitations: double precision only; the distributed
+GPU variants are 2D only (no 3D slab or pencil on GPUs yet); the scatter and agas variants have no GPU version; `srun --mpi=pmix`
+fails on anvil with the Open MPI of the spack view (PMIx munge plugin missing): start the localities as plain processes
+(TCP parcelport, `CUDA_VISIBLE_DEVICES` per locality) as `test/gpu/run_gpu_localities.sh` does;
 the received rows of an exchange must lie on the GPU of the receiving locality (use one visible GPU per locality, i.e.
 `--gpu-bind=single:1`; otherwise the class copies them over peer to peer).
 
