@@ -42,6 +42,7 @@ struct hpxfft::fft3D::distributed::slab_gpu::impl
     hpxfft::util::cuda_event ev_start, ev_h2d, ev_z, ev_y, ev_pack1, ev_pre_x, ev_x, ev_pack2, ev_pre_d2h, ev_d2h;
     std::map<std::string, real> measurements;
     std::optional<hpx::cuda::experimental::enable_user_polling> polling;
+    std::optional<hpx::distributed::barrier> barrier;  // after the upload, see set_synchronize_after_upload
     hpxfft::util::device_exchange ex;
     hpx::chrono::high_resolution_timer t = hpx::chrono::high_resolution_timer();
 
@@ -164,6 +165,11 @@ void hpxfft::fft3D::distributed::slab_gpu::initialize(
     m.measurements["plan"] = timer.elapsed();
     m.measurements["plan_flops"] = m.fft_z.flops() + m.n_x_local * m.fft_y.flops() + m.fft_x.flops();
     m.ex.initialize(basename_prefix + "0", m.num_localities, m.this_locality, m.device, COMM_FLAG);
+    m.barrier.reset();
+    if (synchronize_after_upload_)
+    {
+        m.barrier.emplace(basename_prefix + "barrier");
+    }
     m.ready = true;
     m.initialized = true;
 }
@@ -190,6 +196,14 @@ hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab
     HPXFFT_CUDA_CHECK(cudaMemcpyAsync(
         m.d_values.data(), m.host_values.data(), m.host_values.size() * sizeof(real), cudaMemcpyHostToDevice, s));
     m.ev_h2d.record(s);
+    double sync_time = 0.0;
+    if (m.barrier)
+    {
+        m.ex.stream_future(s).get();
+        const auto sync_start = m.t.now();
+        m.barrier->wait();
+        sync_time = m.t.now() - sync_start;
+    }
     m.fft_z.execute(reinterpret_cast<double *>(m.d_values.data()), z_values);
     m.ev_z.record(s);
     for (std::size_t x = 0; x < xl; ++x)
@@ -302,5 +316,6 @@ hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab
     m.measurements["second_comm"] = transposed ? 0.0 : stop_second_comm - start_second_comm;
     m.measurements["d2h"] = ev::elapsed(m.ev_pre_d2h, m.ev_d2h);
     m.measurements["total"] = stop_total - start_total;
+    m.measurements["sync"] = sync_time;
     return result;
 }

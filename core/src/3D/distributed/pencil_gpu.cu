@@ -48,6 +48,7 @@ struct hpxfft::fft3D::distributed::pencil_gpu::impl
     std::vector<hpxfft::util::cuda_event> ev;
     std::map<std::string, real> measurements;
     std::optional<hpx::cuda::experimental::enable_user_polling> polling;
+    std::optional<hpx::distributed::barrier> barrier;  // after the upload, see set_synchronize_after_upload
     hpxfft::util::device_exchange ex_a, ex_b;
     hpx::chrono::high_resolution_timer t = hpx::chrono::high_resolution_timer();
 
@@ -197,6 +198,11 @@ void hpxfft::fft3D::distributed::pencil_gpu::initialize(
         basename_prefix + "a/" + std::to_string(m.pos_x), m.q, m.pos_y, m.device, COMM_FLAG, std::move(localities_a));
     m.ex_b.initialize(
         basename_prefix + "b/" + std::to_string(m.pos_y), m.q, m.pos_x, m.device, COMM_FLAG, std::move(localities_b));
+    m.barrier.reset();
+    if (synchronize_after_upload_)
+    {
+        m.barrier.emplace(basename_prefix + "barrier");
+    }
     m.ready = true;
     m.initialized = true;
 }
@@ -228,6 +234,14 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
     HPXFFT_CUDA_CHECK(
         cudaMemcpyAsync(d_in, m.host_values.data(), m.host_values.size() * sizeof(real), cudaMemcpyHostToDevice, s));
     ev[1].record(s);
+    double sync_time = 0.0;
+    if (m.barrier)
+    {
+        m.ex_a.stream_future(s).get();
+        const auto sync_start = m.t.now();
+        m.barrier->wait();
+        sync_time = m.t.now() - sync_start;
+    }
     m.fft_z.execute(reinterpret_cast<double *>(d_in), z_in);
     ev[2].record(s);
 
@@ -370,5 +384,6 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
     m.measurements["fourth_comm"] = fourth_comm;
     m.measurements["d2h"] = cev::elapsed(ev[7], ev[8]);
     m.measurements["total"] = stop_total - start_total;
+    m.measurements["sync"] = sync_time;
     return result;
 }

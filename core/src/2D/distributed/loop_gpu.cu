@@ -55,7 +55,8 @@ struct hpxfft::fft2D::distributed::loop_gpu::impl
     hpxfft::util::cuda_event ev_start, ev_h2d, ev_r2c, ev_pack1, ev_pre_c2c, ev_c2c, ev_pack2, ev_pre_d2h, ev_d2h;
     std::map<std::string, real> measurements;
     std::optional<hpx::cuda::experimental::enable_user_polling> polling;
-    hpxfft::util::device_exchange ex;  // owns the receive streams and the communicator
+    std::optional<hpx::distributed::barrier> barrier;  // after the upload, see set_synchronize_after_upload
+    hpxfft::util::device_exchange ex;                  // owns the receive streams and the communicator
     hpx::chrono::high_resolution_timer t = hpx::chrono::high_resolution_timer();
 
     void set_device() const { HPXFFT_CUDA_CHECK(cudaSetDevice(device)); }
@@ -179,6 +180,11 @@ void hpxfft::fft2D::distributed::loop_gpu::initialize(
     // creates its own by name)
     m.basename = basename_prefix + "0";
     m.ex.initialize(m.basename, m.num_localities, m.this_locality, m.device, COMM_FLAG);
+    m.barrier.reset();
+    if (synchronize_after_upload_)
+    {
+        m.barrier.emplace(basename_prefix + "barrier");
+    }
     m.ready = true;
     m.initialized = true;
 }
@@ -202,6 +208,14 @@ hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop
     HPXFFT_CUDA_CHECK(cudaMemcpyAsync(
         m.d_values.data(), m.host_values.data(), m.host_values.size() * sizeof(real), cudaMemcpyHostToDevice, s));
     m.ev_h2d.record(s);
+    double sync_time = 0.0;
+    if (m.barrier)
+    {
+        m.stream_future(s).get();
+        const auto sync_start = m.t.now();
+        m.barrier->wait();
+        sync_time = m.t.now() - sync_start;
+    }
     m.fft_r2c.execute(reinterpret_cast<double *>(m.d_values.data()), z_values);
     m.ev_r2c.record(s);
     // rows for the other localities: block j holds the y columns [y_offsets[j], y_offsets[j + 1]) of every local row
@@ -298,5 +312,6 @@ hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop
     m.measurements["second_trans"] = 0.0;
     m.measurements["d2h"] = ev::elapsed(m.ev_pre_d2h, m.ev_d2h);
     m.measurements["total"] = stop_total - start_total;
+    m.measurements["sync"] = sync_time;
     return result;
 }

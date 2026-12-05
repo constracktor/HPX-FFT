@@ -43,9 +43,10 @@ int hpx_main(hpx::program_options::variables_map &vm)
 
     hpxfft::fft2D::distributed::loop_gpu fft_computer;
     fft_computer.set_transposed_output(transposed_out);
+    fft_computer.set_synchronize_after_upload(vm["sync"].as<bool>());
     // --repeat > 1: initialize and transform several times in this process (the first transport setup, e.g. the
     // communicators of the NCCL conduit, then only costs the first iteration); every iteration is printed as
-    // "iteration;<i>;<total>;<h2d>;<d2h>" (seconds)
+    // "iteration;<i>;<total>;<h2d>;<d2h>;<sync>" (seconds)
     const std::size_t repeat = vm["repeat"].as<std::size_t>();
     auto start_total = t.now();
     auto stop_init = start_total;
@@ -69,10 +70,11 @@ int hpx_main(hpx::program_options::variables_map &vm)
         stop_init = t.now();
         values_vec = fft_computer.fft_2d_r2c();
         stop_total = t.now();
-        if (repeat > 1)
+        if (repeat > 1 && hpx::get_locality_id() == 0)  // one line per iteration, from locality 0 only
         {
             std::cout << "iteration;" << iteration << ";" << fft_computer.get_measurement("total") << ";"
-                      << fft_computer.get_measurement("h2d") << ";" << fft_computer.get_measurement("d2h") << std::endl;
+                      << fft_computer.get_measurement("h2d") << ";" << fft_computer.get_measurement("d2h") << ";"
+                      << fft_computer.get_measurement("sync") << std::endl;
         }
     }
     if (print_result)
@@ -82,8 +84,8 @@ int hpx_main(hpx::program_options::variables_map &vm)
 
     const auto total = stop_total - start_total;
     const auto init = stop_init - start_total;
-    const char *keys[] = { "total",        "h2d",         "first_fftw", "first_split", "first_comm", "second_fftw",
-                           "second_split", "second_comm", "d2h",        "plan",        "plan_flops" };
+    const char *keys[] = { "total",       "h2d",          "first_fftw",  "first_split", "first_comm", "sync",
+                           "second_fftw", "second_split", "second_comm", "d2h",         "plan",       "plan_flops" };
     std::cout << "\nLocality " << this_locality << " - distributed GPU - " << run_flag << "\nTotal runtime : " << total
               << "\nInitialization: " << init;
     for (const char *k : keys)
@@ -131,7 +133,10 @@ int main(int argc, char *argv[])
         "Exchange of the GPUs: p2p (default) or all_to_all (needs at least three localities)")(
         "device", value<int>()->default_value(-1), "CUDA device (default: SLURM_LOCALID modulo the devices)")(
         "repeat", value<std::size_t>()->default_value(1), "Initialize and transform this many times (default: 1)")(
-        "header", value<bool>()->default_value(0), "Write runtime file header")(
+        "sync",
+        value<bool>()->default_value(1),
+        "Barrier after the upload so that the exchange does not wait for slower uploads of other ranks (default: "
+        "true)")("header", value<bool>()->default_value(0), "Write runtime file header")(
         "transposed_out",
         value<bool>()->default_value(0),
         "Skip the final transpose and keep the result in (y_local, x) layout (default: false)");

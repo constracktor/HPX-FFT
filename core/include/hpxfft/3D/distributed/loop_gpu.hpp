@@ -47,6 +47,12 @@ struct slab_gpu
     // Skip the final exchange: the result stays in the layout (y_local, z, x). Call it before initialize.
     void set_transposed_output(bool transposed_out) { transposed_out_ = transposed_out; }
 
+    // Benchmarking aid (call before initialize): after the upload of the input every locality waits in a barrier before the transform
+    // starts, so that the exchange does not include the wait for localities whose upload was slower (host memory contention makes
+    // the uploads of many ranks of a node finish at very different times). The wait is reported as the measurement "sync"
+    // (included in "total"): the transform without the copies is total - h2d - d2h - sync.
+    void set_synchronize_after_upload(bool synchronize) { synchronize_after_upload_ = synchronize; }
+
     // keys: plan, plan_flops, h2d, first_fftw (z), second_fftw (y), first_split (packing), first_comm (exchange and
     // unpacking), third_fftw (x), second_split, second_comm, d2h, total
     real get_measurement(const std::string &name) const;
@@ -59,6 +65,7 @@ struct slab_gpu
     struct impl;
     std::unique_ptr<impl> impl_;
     bool transposed_out_ = false;
+    bool synchronize_after_upload_ = false;
 };
 
 // Distributed 3D real-to-complex FFT with pencil decomposition and one GPU per locality: the P = q * q localities form
@@ -94,6 +101,12 @@ struct pencil_gpu
     // Skip the two exchanges back to the original layout. Call it before initialize.
     void set_transposed_output(bool transposed_out) { transposed_out_ = transposed_out; }
 
+    // Benchmarking aid (call before initialize): after the upload of the input every locality waits in a barrier before the transform
+    // starts, so that the exchange does not include the wait for localities whose upload was slower (host memory contention makes
+    // the uploads of many ranks of a node finish at very different times). The wait is reported as the measurement "sync"
+    // (included in "total"): the transform without the copies is total - h2d - d2h - sync.
+    void set_synchronize_after_upload(bool synchronize) { synchronize_after_upload_ = synchronize; }
+
     // keys: plan, plan_flops, h2d, first_fftw (z), first_comm, second_fftw (y), second_comm, third_fftw (x),
     // third_comm, fourth_comm (the two exchanges back, 0 with transposed output), d2h, total
     real get_measurement(const std::string &name) const;
@@ -108,6 +121,7 @@ struct pencil_gpu
     struct impl;
     std::unique_ptr<impl> impl_;
     bool transposed_out_ = false;
+    bool synchronize_after_upload_ = false;
 };
 }  // namespace hpxfft::fft3D::distributed
 #endif  // hpxfft_distributed_loop_gpu_3D_H_INCLUDED

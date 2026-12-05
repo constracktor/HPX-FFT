@@ -58,4 +58,9 @@ if(HPXFFT_WITH_CUDA)
                  distributed_loop_gpu_3d_slab.cpp)
   target_link_libraries(hpxfft_distributed_loop_gpu_3d_slab
                         PRIVATE HPXFFT::hpxfft)
+
+  add_executable(hpxfft_distributed_loop_gpu_3d_pencil
+                 distributed_loop_gpu_3d_pencil.cpp)
+  target_link_libraries(hpxfft_distributed_loop_gpu_3d_pencil
+                        PRIVATE HPXFFT::hpxfft)
 endif()
