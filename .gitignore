@@ -26,3 +26,4 @@ __pycache__/
 /gpu_benchmark_on_*/
 /spike/*.out
 /test/*.out
+/spike/scaling/raw_*/

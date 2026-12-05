@@ -109,6 +109,7 @@ hpx package describe that setup.
   `gpu_dist_*` (run on 1 to 4 localities, sharing the GPUs of the node if it has fewer).
 - Benchmarks: `benchmark/gpu_benchmark.sh shared` and `gpu_benchmark.sh strong|weak p2p|all_to_all
   mpi_device|mpi_staged|tcp|ucx|nccl` (environment `PARTITION`, `GPUS_PER_NODE`, `BASE_POW`, `GPU_POW`).
+- Scaling plot against CPU HPX-FFT and FFTW MPI (`spike/scaling/scaling_16384.png`, table and caveats in `spike/README.md`).
 - `spike/dv_exchange.cu` measures the exchange of `device_vector` rows between localities (bandwidth, content, device of
   the received memory) for the per-peer channel and for `all_to_all`.
 
