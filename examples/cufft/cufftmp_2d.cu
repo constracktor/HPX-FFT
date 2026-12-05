@@ -1,9 +1,13 @@
-// Distributed 2D r2c FFT with NVIDIA's cuFFTMp (one GPU per MPI rank, slab decomposition): the GPU counterpart of the FFTW MPI
-// references, to compare with hpxfft_distributed_loop_gpu_2d. Timing reference only: it runs the library's default
-// distribution (real input distributed along x, complex output along y; both locally contiguous, no host copies) on a
-// zero-filled array, the cost of a transform does not depend on the values.
-// Usage: mpiexec -n P cufftmp_2d <nx> <ny> [iterations]; needs NVSHMEM (NVSHMEM_BOOTSTRAP=MPI, its library directory in
-// LD_LIBRARY_PATH). Prints, on rank 0, a CSV line per iteration: nx;ny;ranks;iteration;fft (s, GPU events, one rank).
+// Distributed 2D FFT with NVIDIA's cuFFTMp (one GPU per MPI rank, slab decomposition, data stays on the GPUs): the GPU
+// counterpart of the FFTW MPI references, to compare with hpxfft_distributed_loop_gpu_2d. The default is a double
+// precision complex-to-complex transform in the in-place descriptor format; with the real-to-complex plans (4th
+// argument r2c or r2c32) cufftXtExecDescriptor fails with CUFFT_INTERNAL_ERROR in the environment this was developed in
+// (cuFFTMp 11.4.0.6 wheel). A unit impulse is transformed once and the result is checked (c2c only); the timing then
+// repeats the transform. Usage: mpiexec -n P cufftmp_2d <nx> <ny> [iterations] [c2c|r2c|r2c32] [inplace|distributed];
+// needs NVSHMEM (NVSHMEM_BOOTSTRAP=MPI, its library directory in LD_LIBRARY_PATH); all ranks must see all GPUs of the
+// node. Prints, on rank 0, a CSV line per iteration: nx;ny;ranks;iteration;fft (s, GPU events, slowest rank).
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cuda_runtime.h>
@@ -11,10 +15,10 @@
 #include <cufftXt.h>
 #include <mpi.h>
 #include <string>
+#include <vector>
 
 #define CUDA_CHECK(call)                                                                                               \
-    do                                                                                                                 \
-    {                                                                                                                  \
+    do {                                                                                                               \
         cudaError_t e_ = (call);                                                                                       \
         if (e_ != cudaSuccess)                                                                                         \
         {                                                                                                              \
@@ -24,8 +28,7 @@
     } while (0)
 
 #define CUFFT_CHECK(call)                                                                                              \
-    do                                                                                                                 \
-    {                                                                                                                  \
+    do {                                                                                                               \
         cufftResult r_ = (call);                                                                                       \
         if (r_ != CUFFT_SUCCESS)                                                                                       \
         {                                                                                                              \
@@ -43,8 +46,12 @@ int main(int argc, char **argv)
     const int nx = argc > 1 ? std::atoi(argv[1]) : 1024;
     const int ny = argc > 2 ? std::atoi(argv[2]) : 1024;
     const int iters = argc > 3 ? std::atoi(argv[3]) : 10;
-    // optional 4th argument "c2c": a complex-to-complex plan (to tell a problem of the setup from one of the r2c plan)
-    const bool c2c = argc > 4 && std::string(argv[4]) == "c2c";
+    const std::string kind = argc > 4 ? argv[4] : "c2c";  // c2c (double), r2c (double), r2c32 (single precision)
+    const bool c2c = kind == "c2c";
+    const cufftType type = c2c ? CUFFT_Z2Z : (kind == "r2c32" ? CUFFT_R2C : CUFFT_D2Z);
+    // optional 5th argument "distributed": the distributed-input descriptor format instead of the in-place one
+    // (default)
+    const bool inplace = argc <= 5 || std::string(argv[5]) == "inplace";
     // one GPU per rank: the local rank selects the device
     int ndev = 0;
     CUDA_CHECK(cudaGetDeviceCount(&ndev));
@@ -53,17 +60,36 @@ int main(int argc, char **argv)
 
     cufftHandle plan;
     CUFFT_CHECK(cufftCreate(&plan));
+    // cuFFTMp runs on a stream of the user (as in the NVIDIA samples), not on the default stream
+    cudaStream_t stream;
+    CUDA_CHECK(cudaStreamCreate(&stream));
+    CUFFT_CHECK(cufftSetStream(plan, stream));
     MPI_Comm comm = MPI_COMM_WORLD;
     size_t workspace = 0;
-    CUFFT_CHECK(cufftMpMakePlan2d(plan, nx, ny, c2c ? CUFFT_Z2Z : CUFFT_D2Z, &comm, CUFFT_COMM_MPI, &workspace));
+    // order as in the NVIDIA samples: attach the communicator, set the subformats (r2c only), then make the plan
+    CUFFT_CHECK(cufftMpAttachComm(plan, CUFFT_COMM_MPI, &comm));
+    if (!c2c)
+    {
+        // r2c: input distributed along x, output along y
+        CUFFT_CHECK(
+            cufftXtSetSubformatDefault(plan, CUFFT_XT_FORMAT_DISTRIBUTED_INPUT, CUFFT_XT_FORMAT_DISTRIBUTED_OUTPUT));
+    }
+    CUFFT_CHECK(cufftMakePlan2d(plan, nx, ny, type, &workspace));
     cudaLibXtDesc *desc = nullptr;
-    CUFFT_CHECK(cufftXtMalloc(plan, &desc, CUFFT_XT_FORMAT_DISTRIBUTED_INPUT));
+    CUFFT_CHECK(cufftXtMalloc(plan, &desc, inplace ? CUFFT_XT_FORMAT_INPLACE : CUFFT_XT_FORMAT_DISTRIBUTED_INPUT));
     // zero the local data of the descriptor
     for (int i = 0; i < desc->descriptor->nGPUs; ++i)
     {
         CUDA_CHECK(cudaMemset(desc->descriptor->data[i], 0, desc->descriptor->size[i]));
     }
+    // c2c: a unit impulse at the first point of rank 0 must give 1 + 0i at every output point (whatever the layout)
+    if (c2c && rank == 0)
+    {
+        const double one[2] = { 1.0, 0.0 };
+        CUDA_CHECK(cudaMemcpy(desc->descriptor->data[0], one, sizeof(one), cudaMemcpyHostToDevice));
+    }
     CUDA_CHECK(cudaDeviceSynchronize());
+    MPI_Barrier(MPI_COMM_WORLD);
     cudaEvent_t e0, e1;
     CUDA_CHECK(cudaEventCreate(&e0));
     CUDA_CHECK(cudaEventCreate(&e1));
@@ -74,10 +100,29 @@ int main(int argc, char **argv)
     for (int it = 0; it < iters + 1; ++it)
     {
         MPI_Barrier(MPI_COMM_WORLD);
-        CUDA_CHECK(cudaEventRecord(e0));
+        CUDA_CHECK(cudaEventRecord(e0, stream));
         CUFFT_CHECK(cufftXtExecDescriptor(plan, desc, desc, CUFFT_FORWARD));
-        CUDA_CHECK(cudaEventRecord(e1));
+        CUDA_CHECK(cudaEventRecord(e1, stream));
         CUDA_CHECK(cudaEventSynchronize(e1));
+        if (c2c && it == 0)
+        {
+            const std::size_t count = desc->descriptor->size[0] / sizeof(double2);
+            std::vector<double2> out(count);
+            CUDA_CHECK(
+                cudaMemcpy(out.data(), desc->descriptor->data[0], count * sizeof(double2), cudaMemcpyDeviceToHost));
+            double worst = 0.0;
+            for (const double2 &v : out)
+            {
+                worst = std::max(worst, std::max(std::abs(v.x - 1.0), std::abs(v.y)));
+            }
+            double all_worst = 0.0;
+            MPI_Reduce(&worst, &all_worst, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+            if (rank == 0)
+            {
+                std::fprintf(
+                    stderr, "impulse check: max deviation %g (%s)\n", all_worst, all_worst < 1e-9 ? "ok" : "WRONG");
+            }
+        }
         float ms = 0.0f;
         CUDA_CHECK(cudaEventElapsedTime(&ms, e0, e1));
         // the transform ends when the slowest rank is done
