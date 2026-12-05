@@ -27,6 +27,9 @@ class Hpx(CMakePackage, CudaPackage, ROCmPackage):
     tags = ["e4s"]
 
     version("master", branch="master")
+    # master of 2026-12-02 (before 'Let loops that run on one core skip the chunking', whose braced initializer in
+    # task_size_chunk_size.hpp is rejected by nvcc 12.8): has the thrust serialization and the device conduits
+    version("2026-12-02", commit="e162ab710c03e5d32c34a08bb0a058196ac1cba9")
     version("stable", tag="stable", commit="103a7b8e3719a0db948d1abde29de0ff91e070be")
     version("2.0.0", sha256="c755ab893e9fdcbc896c6eb735ad411cc78b9314e916d87119c3cd5304928211")
     version("1.11.0", sha256="01ec47228a2253b41e318bb09c83325a75021eb6ef3262400fbda30ac7389279")
@@ -112,6 +115,20 @@ class Hpx(CMakePackage, CudaPackage, ROCmPackage):
     variant("async_mpi", default=False, description="Enable MPI Futures.")
     variant("async_cuda", default=False, description="Enable CUDA Futures.")
     variant("static", default=False, description='Compile HPX statically linked libraries')
+    # GPU communication (HPX master, 2.1): device_vector serialization and the transports that move device memory
+    variant("thrust", default=False, description="Thrust module: hpx::thrust::device_vector parcels")
+    variant(
+        "cuda_parcelport",
+        default=False,
+        description="MPI parcelport sends and receives device memory directly (needs a CUDA-aware MPI)",
+    )
+    variant(
+        "device_conduit",
+        default="none",
+        values=("none", "ucx", "nccl"),
+        multi=False,
+        description="Device conduit that moves device chunks below the parcelports",
+    )
 
     # Build dependencies
     depends_on("python", type=("build", "test", "run"))
@@ -143,6 +160,17 @@ class Hpx(CMakePackage, CudaPackage, ROCmPackage):
     depends_on("lci", when="@:1 networking=all")
 
     depends_on("cuda", when="+async_cuda")
+    depends_on("cuda@12.4:", when="+thrust")
+    # the thrust serialization, the CUDA-aware parcelport and the conduits exist only in HPX master (2.1)
+    conflicts("+thrust", when="@:2.0.0", msg="hpx::thrust::device_vector parcels need HPX master (2.1)")
+    conflicts("+cuda_parcelport", when="@:2.0.0", msg="device memory in parcels needs HPX master (2.1)")
+    conflicts("device_conduit=ucx", when="@:2.0.0", msg="device conduits need HPX master (2.1)")
+    conflicts("device_conduit=nccl", when="@:2.0.0", msg="device conduits need HPX master (2.1)")
+    conflicts("+thrust", when="~cuda ~rocm", msg="the thrust module needs +cuda or +rocm")
+    conflicts("+cuda_parcelport", when="~cuda ~rocm", msg="device memory in parcels needs +cuda or +rocm")
+    depends_on("ucx +cuda", when="device_conduit=ucx +cuda")
+    depends_on("nccl", when="device_conduit=nccl +cuda")
+    depends_on("openmpi +cuda", when="+cuda_parcelport +cuda ^[virtuals=mpi] openmpi")
 
     depends_on("otf2", when="instrumentation=apex")
     depends_on("gperftools", when="instrumentation=google_perftools")
@@ -292,6 +320,14 @@ class Hpx(CMakePackage, CudaPackage, ROCmPackage):
             self.define("BUILD_SHARED_LIBS", True),
             self.define("HPX_DATASTRUCTURES_WITH_ADAPT_STD_TUPLE", False),
         ]
+
+        if not spec.satisfies("@:2.0.0"):
+            args += [
+                self.define_from_variant("HPX_WITH_THRUST", "thrust"),
+                self.define_from_variant("HPX_WITH_PARCELPORT_CUDA_SUPPORT", "cuda_parcelport"),
+                self.define("HPX_WITH_DEVICE_CONDUIT_UCX", spec.satisfies("device_conduit=ucx")),
+                self.define("HPX_WITH_DEVICE_CONDUIT_NCCL", spec.satisfies("device_conduit=nccl")),
+            ]
 
         # Enable unity builds when available
         if spec.satisfies("@1.7:"):

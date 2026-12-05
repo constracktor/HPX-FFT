@@ -145,3 +145,66 @@ jobs:
       run: spack -e . buildcache push --base-image ubuntu:24.04 --update-index local-buildcache
       # The owner must match the namespace in /spack-repo/environments/ci_env_settings.yaml.tpl
       if: ${{ !cancelled() && matrix.variant == 'release' && github.repository_owner == 'constracktor' && github.event_name != 'pull_request' }}
+
+  # Compile-only job of the GPU (cuFFT) backend: GitHub runners have no GPU, so nothing runs on a device. The tests of
+  # the GPU backend are built and started to check that they skip themselves when the machine has no CUDA device.
+  # HPX master (the thrust serialization of device_vector parcels is not in a release yet) is built with CUDA from
+  # source and cached; HPX_COMMIT is the master of 2026-12-02 (the commit the benchmarks of the GPU variants use).
+  cuda-build:
+    name: build (cuda, compile only)
+    runs-on: ubuntu-24.04
+    container: nvidia/cuda:12.6.3-devel-ubuntu24.04
+    env:
+      HPX_COMMIT: e162ab710c03e5d32c34a08bb0a058196ac1cba9
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+    - name: Install dependencies
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends git ca-certificates cmake ninja-build pkg-config g++-13 \
+          libboost-all-dev libhwloc-dev libfftw3-dev libopenmpi-dev openmpi-bin
+
+    - uses: actions/checkout@v4
+
+    - name: Cache HPX
+      id: cache-hpx
+      uses: actions/cache@v4
+      with:
+        path: /opt/hpx
+        key: hpx-cuda12.6-gcc13-${{ env.HPX_COMMIT }}
+
+    - name: Build HPX master with CUDA and Thrust
+      if: steps.cache-hpx.outputs.cache-hit != 'true'
+      run: |
+        git clone https://github.com/TheHPXProject/hpx.git /tmp/hpx
+        git -C /tmp/hpx checkout $HPX_COMMIT
+        cmake -S /tmp/hpx -B /tmp/hpx-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 -DCMAKE_CUDA_HOST_COMPILER=g++-13 \
+          -DCMAKE_CUDA_ARCHITECTURES=80 -DHPX_WITH_CXX_STANDARD=20 -DHPX_WITH_CUDA=ON -DHPX_WITH_THRUST=ON \
+          -DHPX_WITH_NETWORKING=ON -DHPX_WITH_PARCELPORT_MPI=ON -DHPX_WITH_PARCELPORT_TCP=ON \
+          -DHPX_WITH_MALLOC=system -DHPX_WITH_FETCH_ASIO=ON -DHPX_WITH_EXAMPLES=OFF -DHPX_WITH_TESTS=OFF \
+          -DCMAKE_INSTALL_PREFIX=/opt/hpx
+        cmake --build /tmp/hpx-build -j 4
+        cmake --install /tmp/hpx-build
+
+    - name: Build/install HPX-FFT with the cuFFT backend
+      run: |
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 \
+          -DCMAKE_CUDA_HOST_COMPILER=g++-13 -DCMAKE_CUDA_ARCHITECTURES=80 -DHPXFFT_WITH_CUDA=ON \
+          -DHPXFFT_ENABLE_FORMAT_TARGETS=OFF -DHPX_DIR=$(dirname $(find /opt/hpx -name HPXConfig.cmake | head -1)) \
+          -DCMAKE_INSTALL_PREFIX=$GITHUB_WORKSPACE/install
+        cmake --build build -j 4
+        cmake --install build
+
+    - name: Build tests
+      run: |
+        cmake -S test -B test/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-13 \
+          -DCMAKE_CUDA_HOST_COMPILER=g++-13 -DCMAKE_CUDA_ARCHITECTURES=80 \
+          -DHPX_DIR=$(dirname $(find /opt/hpx -name HPXConfig.cmake | head -1)) \
+          -DHPXFFT_DIR=$(find $GITHUB_WORKSPACE/install -name HPXFFTConfig.cmake -printf '%h' -quit)
+        cmake --build test/build -j 4
+
+    # no device on the runner: the GPU tests report "skipped", they must not fail
+    - name: Test (the GPU tests skip)
+      working-directory: test/build
+      run: ctest --output-on-failure -L gpu --no-tests=error
