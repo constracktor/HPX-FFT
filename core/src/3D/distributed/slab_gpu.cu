@@ -143,14 +143,32 @@ void hpxfft::fft3D::distributed::slab_gpu::initialize(
         m.polling = hpxfft::util::cuda_polling::acquire();
     }
     hpx::chrono::high_resolution_timer timer;
-    const int xl = static_cast<int>(m.n_x_local), ny = static_cast<int>(m.dim_c_y), dcz = static_cast<int>(m.dim_c_z),
-              nx = static_cast<int>(m.dim_c_x), nyl = static_cast<int>(m.n_y_local);
+    // the products in std::size_t, every value checked to fit the int of the plan API
+    using hpxfft::util::cufft_adapter::plan_int;
+    constexpr const char *what = "the 3D GPU slab";
+    const std::size_t xl = m.n_x_local, ny = m.dim_c_y, dcz = m.dim_c_z, nx = m.dim_c_x, nyl = m.n_y_local;
     // r2c in z-direction: all xl * ny rows at once, in place on the padded rows
-    m.fft_z.plan(static_cast<int>(m.dim_r_z), xl * ny, 1, 2 * dcz, 1, dcz, m.stream.get());
+    m.fft_z.plan(plan_int(m.dim_r_z, what),
+                 plan_int(xl * ny, what),
+                 1,
+                 plan_int(2 * dcz, what),
+                 1,
+                 plan_int(dcz, what),
+                 m.stream.get());
     // c2c in y-direction: the dcz columns of one x plane (stride dcz); executed once per local x plane
-    m.fft_y.plan(ny, dcz, dcz, 1, hpxfft::util::cufft_adapter::direction::forward, m.stream.get());
+    m.fft_y.plan(plan_int(ny, what),
+                 plan_int(dcz, what),
+                 plan_int(dcz, what),
+                 1,
+                 hpxfft::util::cufft_adapter::direction::forward,
+                 m.stream.get());
     // c2c in x-direction on the contiguous rows of the exchanged layout (y_local, z, x)
-    m.fft_x.plan(nx, nyl * dcz, 1, nx, hpxfft::util::cufft_adapter::direction::forward, m.stream.get());
+    m.fft_x.plan(plan_int(nx, what),
+                 plan_int(nyl * dcz, what),
+                 1,
+                 plan_int(nx, what),
+                 hpxfft::util::cufft_adapter::direction::forward,
+                 m.stream.get());
     const std::size_t work_bytes = std::max({ m.fft_z.work_size(), m.fft_y.work_size(), m.fft_x.work_size() });
     if (work_bytes > 0)
     {

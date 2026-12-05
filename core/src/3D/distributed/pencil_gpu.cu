@@ -164,13 +164,31 @@ void hpxfft::fft3D::distributed::pencil_gpu::initialize(
         m.polling = hpxfft::util::cuda_polling::acquire();
     }
     hpx::chrono::high_resolution_timer timer;
-    const int xl = static_cast<int>(m.xl), yl = static_cast<int>(m.yl), ny = static_cast<int>(m.ny),
-              nx = static_cast<int>(m.nx), dcz = static_cast<int>(m.dcz), zl = static_cast<int>(m.zl);
+    // the products in std::size_t, every value checked to fit the int of the plan API
+    using hpxfft::util::cufft_adapter::plan_int;
+    constexpr const char *what = "the 3D GPU pencil";
+    const std::size_t xl = m.xl, yl = m.yl, ny = m.ny, nx = m.nx, dcz = m.dcz, zl = m.zl;
     // r2c in z-direction: all xl * yl rows, in place on the padded rows
-    m.fft_z.plan(static_cast<int>(m.nz_real), xl * yl, 1, 2 * dcz, 1, dcz, m.stream.get());
+    m.fft_z.plan(plan_int(m.nz_real, what),
+                 plan_int(xl * yl, what),
+                 1,
+                 plan_int(2 * dcz, what),
+                 1,
+                 plan_int(dcz, what),
+                 m.stream.get());
     // c2c in y-direction on the contiguous rows (x_local, z_local, y); c2c in x on the rows (y_local, z_local, x)
-    m.fft_y.plan(ny, xl * zl, 1, ny, hpxfft::util::cufft_adapter::direction::forward, m.stream.get());
-    m.fft_x.plan(nx, yl * zl, 1, nx, hpxfft::util::cufft_adapter::direction::forward, m.stream.get());
+    m.fft_y.plan(plan_int(ny, what),
+                 plan_int(xl * zl, what),
+                 1,
+                 plan_int(ny, what),
+                 hpxfft::util::cufft_adapter::direction::forward,
+                 m.stream.get());
+    m.fft_x.plan(plan_int(nx, what),
+                 plan_int(yl * zl, what),
+                 1,
+                 plan_int(nx, what),
+                 hpxfft::util::cufft_adapter::direction::forward,
+                 m.stream.get());
     const std::size_t work_bytes = std::max({ m.fft_z.work_size(), m.fft_y.work_size(), m.fft_x.work_size() });
     if (work_bytes > 0)
     {

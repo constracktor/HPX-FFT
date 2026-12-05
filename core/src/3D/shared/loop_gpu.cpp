@@ -49,10 +49,13 @@ void hpxfft::fft3D::shared::loop_gpu::initialize(
         polling_ = hpxfft::util::cuda_polling::acquire();
     }
     hpx::chrono::high_resolution_timer t;
-    const int nx = static_cast<int>(dim_c_x_), ny = static_cast<int>(dim_c_y_), dcz = static_cast<int>(dim_c_z_);
+    // the products in std::size_t, every value checked to fit the int of the plan API
+    using hpxfft::util::cufft_adapter::plan_int;
+    constexpr const char *what = "the 3D shared GPU loop";
+    const std::size_t nx = dim_c_x_, ny = dim_c_y_, dcz = dim_c_z_;
     if (fused_)
     {
-        const int dims[3] = { nx, ny, static_cast<int>(dim_r_z_) };
+        const int dims[3] = { plan_int(nx, what), plan_int(ny, what), plan_int(dim_r_z_, what) };
         fft_nd_.plan(3, dims, stream_.get());
         if (fft_nd_.work_size() > 0)
         {
@@ -63,11 +66,27 @@ void hpxfft::fft3D::shared::loop_gpu::initialize(
     else
     {
         // r2c in z-direction: all nx * ny rows at once, in place on the padded rows
-        fft_z_.plan(static_cast<int>(dim_r_z_), nx * ny, 1, 2 * dcz, 1, dcz, stream_.get());
+        fft_z_.plan(plan_int(dim_r_z_, what),
+                    plan_int(nx * ny, what),
+                    1,
+                    plan_int(2 * dcz, what),
+                    1,
+                    plan_int(dcz, what),
+                    stream_.get());
         // c2c in y-direction: the dcz columns of one x plane (stride dcz); executed once per x plane
-        fft_y_.plan(ny, dcz, dcz, 1, hpxfft::util::cufft_adapter::direction::forward, stream_.get());
+        fft_y_.plan(plan_int(ny, what),
+                    plan_int(dcz, what),
+                    plan_int(dcz, what),
+                    1,
+                    hpxfft::util::cufft_adapter::direction::forward,
+                    stream_.get());
         // c2c in x-direction: all ny * dcz columns (stride ny * dcz)
-        fft_x_.plan(nx, ny * dcz, ny * dcz, 1, hpxfft::util::cufft_adapter::direction::forward, stream_.get());
+        fft_x_.plan(plan_int(nx, what),
+                    plan_int(ny * dcz, what),
+                    plan_int(ny * dcz, what),
+                    1,
+                    hpxfft::util::cufft_adapter::direction::forward,
+                    stream_.get());
         const std::size_t work_bytes = std::max({ fft_z_.work_size(), fft_y_.work_size(), fft_x_.work_size() });
         if (work_bytes > 0)
         {

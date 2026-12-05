@@ -154,19 +154,22 @@ void hpxfft::fft2D::distributed::loop_gpu::initialize(
     }
     // plans
     hpx::chrono::high_resolution_timer timer;
+    // every value checked to fit the int of the plan API
+    using hpxfft::util::cufft_adapter::plan_int;
+    constexpr const char *what = "the 2D GPU loop";
     // r2c in y-direction on the padded rows, in place
-    m.fft_r2c.plan(static_cast<int>(m.dim_r_y),
-                   static_cast<int>(m.n_x_local),
+    m.fft_r2c.plan(plan_int(m.dim_r_y, what),
+                   plan_int(m.n_x_local, what),
                    1,
-                   static_cast<int>(2 * m.dim_c_y),
+                   plan_int(2 * m.dim_c_y, what),
                    1,
-                   static_cast<int>(m.dim_c_y),
+                   plan_int(m.dim_c_y, what),
                    m.stream.get());
     // c2c in x-direction on the contiguous rows of the transposed matrix
-    m.fft_c2c.plan(static_cast<int>(m.dim_c_x),
-                   static_cast<int>(m.n_y_local),
+    m.fft_c2c.plan(plan_int(m.dim_c_x, what),
+                   plan_int(m.n_y_local, what),
                    1,
-                   static_cast<int>(m.dim_c_x),
+                   plan_int(m.dim_c_x, what),
                    hpxfft::util::cufft_adapter::direction::forward,
                    m.stream.get());
     const std::size_t work_bytes = std::max(m.fft_r2c.work_size(), m.fft_c2c.work_size());

@@ -5,6 +5,9 @@
 #include "cuda_check.hpp"
 #include <cstddef>
 #include <cstdio>
+#include <limits>
+#include <stdexcept>
+#include <string>
 
 // cuFFT counterpart of adapter_fftw.hpp. In contrast to the FFTW adapter (one 1D transform per call, run per row by
 // HPX tasks) the transforms are batched: one call transforms a whole set of rows or columns on a CUDA stream. The
@@ -12,6 +15,19 @@
 namespace hpxfft::util::cufft_adapter
 {
 enum class direction { forward = CUFFT_FORWARD, backward = CUFFT_INVERSE };
+
+// A length, batch size, stride or distance of a plan (computed in std::size_t) as the int of the plan API: throws
+// std::invalid_argument if it does not fit. `what` names the class for the error message.
+inline int plan_int(const std::size_t value, const char *what)
+{
+    if (value > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+    {
+        throw std::invalid_argument(std::string(what)
+                                    + ": a length, batch size or stride of a cuFFT plan exceeds INT_MAX ("
+                                    + std::to_string(value) + ")");
+    }
+    return static_cast<int>(value);
+}
 
 // Common state: a plan handle, the stream it executes on and the size of the work area it needs. The work area is not
 // allocated by cuFFT (auto allocation is off): the owner of the plans allocates one buffer of the largest work_size()
