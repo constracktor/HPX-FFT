@@ -72,18 +72,21 @@ data layouts and the uneven blocks of the CPU classes:
 - `hpxfft::fft2D::shared::loop_gpu` and `hpxfft::fft3D::shared::loop_gpu`: one GPU, host in/out (2D also has the device
   resident `upload()` / `fft_2d_r2c_device()` / `download()`).
 - `hpxfft::fft2D::distributed::loop_gpu`, `hpxfft::fft3D::distributed::slab_gpu` and
-  `hpxfft::fft3D::distributed::pencil_gpu`: one GPU per locality; `initialize` takes `"p2p"` or `"all_to_all"` as
-  COMM_FLAG, and the transposed output (`set_transposed_output`) skips the exchanges back.
+  `hpxfft::fft3D::distributed::pencil_gpu`: one GPU per locality; `initialize` takes `"mailbox"`, `"p2p"` or `"all_to_all"` as
+  COMM_FLAG (a barrier after the upload, `set_synchronize_after_upload`, is a benchmarking aid), and the transposed output (`set_transposed_output`) skips the exchanges back.
 
 HPX has no GPU specific collectives. What it has since HPX master (2.1) is the serialization of
 `hpx::thrust::device_vector` (parcels carry device memory: directly with a CUDA-aware MPI parcelport or a device
 conduit, otherwise staged through pinned host memory by HPX itself). The distributed class builds on that:
 
-- `p2p` (default): every locality sends one block to each other locality over a channel communicator
-  (`hpx::collectives::set` / `get` of a `device_vector`) and unpacks each block as soon as it arrives, on a stream of its
-  own, so unpacking overlaps the transfers of the other blocks. It works for any number of localities.
-- `all_to_all`: `hpx::collectives::all_to_all` with device rows and a pairwise threshold of 0, for comparison. HPX routes
-  an all_to_all of fewer than three sites through a root, so it is only accepted for three or more localities.
+- `mailbox` (recommended, default of the examples): every locality sends one block to each other locality with a plain action that deposits the
+  block (a `device_vector` argument) in a mailbox of the destination, and unpacks each block as soon as it arrives, on a stream of its own, so unpacking
+  overlaps the transfers of the other blocks. It works for any number of localities. In steady state it is 10 - 20% faster than `p2p` (HPX does not copy the
+  received row).
+- `p2p`: the same with a channel communicator (`hpx::collectives::set` / `get` of a `device_vector`); `get` copies the received row. Works with the plain
+  collectives API, no action registration.
+- `all_to_all`: `hpx::collectives::all_to_all` with device rows and a pairwise threshold of 0, for comparison (slowest of the three). HPX routes an all_to_all of
+  fewer than three sites through a root, so it is only accepted for three or more localities.
 
 Requirements: CUDA 12.4 or newer (12.8 tested; nvcc 13 aborts on HPX archives), and an HPX built with
 `HPX_WITH_CUDA=ON` and `HPX_WITH_THRUST=ON` from a master that has the thrust serialization, e.g. the master of
@@ -97,7 +100,7 @@ hpx package describe that setup.
 - `compile_gpu.sh`: builds the library with the cuFFT backend in `build_gpu/` and installs it to `install_gpu/`; the
   environment variables `HPX_DIR`, `CUDA_HOME`, `CUDA_ARCHITECTURES` and `CUDA_HOST_COMPILER` select HPX and CUDA.
 - Examples (built when the installed library has the backend): `hpxfft_shared_loop_gpu_{2d,3d}`,
-  `hpxfft_distributed_loop_gpu_2d` and `hpxfft_distributed_loop_gpu_3d_slab` (`--run=p2p|all_to_all --device=<n>`), and
+  `hpxfft_distributed_loop_gpu_2d` and `hpxfft_distributed_loop_gpu_3d_slab` (`--run=mailbox|p2p|all_to_all --device=<n> --repeat=<n>`), and
   the plain cuFFT reference `examples/cufft/cufft_2d.cu`. Start one locality per GPU, e.g.
   `srun --mpi=pmix -n 4 --gpus-per-task=1 --gpu-bind=single:1 hpxfft_distributed_loop_gpu_2d --nx=16384 --ny=16384`.
   Transports: `--hpx:ini=hpx.parcel.mpi.device_memory=1|0`, `--hpx:ini=hpx.parcel.device_conduit=ucx|nccl`. On 4 A100
@@ -107,7 +110,7 @@ hpx package describe that setup.
   first use, which dominates a single transform).
 - Tests: `ctest -L gpu` (they skip themselves without a CUDA device); the multi-locality ones are
   `gpu_dist_*` (run on 1 to 4 localities, sharing the GPUs of the node if it has fewer).
-- Benchmarks: `benchmark/gpu_benchmark.sh shared` and `gpu_benchmark.sh strong|weak p2p|all_to_all
+- Benchmarks: `benchmark/gpu_benchmark.sh shared` and `gpu_benchmark.sh strong|weak mailbox|p2p|all_to_all
   mpi_device|mpi_staged|tcp|ucx|nccl` (environment `PARTITION`, `GPUS_PER_NODE`, `BASE_POW`, `GPU_POW`).
 - cuFFTMp (2D and 3D r2c) as the distributed GPU reference: `examples/cufft/cufftmp_2d.cu`, results in `spike/README.md`.
 - Strong and weak scaling plots against CPU HPX-FFT and FFTW MPI (`spike/scaling/scaling_16384.png`, `scaling_weak_8192.png`; tables and caveats in `spike/README.md`).

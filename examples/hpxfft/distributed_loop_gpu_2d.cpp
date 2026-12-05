@@ -129,8 +129,8 @@ int main(int argc, char *argv[])
         "ny", value<std::size_t>()->default_value(14), "Total y dimension")(
         "plan", value<std::string>()->default_value("estimate"), "Accepted for parity with the CPU examples (ignored)")(
         "run",
-        value<std::string>()->default_value("p2p"),
-        "Exchange of the GPUs: p2p (default) or all_to_all (needs at least three localities)")(
+        value<std::string>()->default_value("mailbox"),
+        "Exchange of the GPUs: mailbox (default), p2p or all_to_all (needs at least three localities)")(
         "device", value<int>()->default_value(-1), "CUDA device (default: SLURM_LOCALID modulo the devices)")(
         "repeat", value<std::size_t>()->default_value(1), "Initialize and transform this many times (default: 1)")(
         "sync",
