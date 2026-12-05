@@ -1,0 +1,116 @@
+#include "hpxfft/2D/distributed/loop_gpu.hpp"  // for hpxfft::fft2D::distributed::loop_gpu
+#include "hpxfft/util/create_dir.hpp"
+#include "hpxfft/util/print_vector_2d.hpp"
+#include <fstream>
+#include <hpx/hpx_init.hpp>
+#include <iostream>
+
+// 2D r2c FFT on several localities with one GPU each (cuFFT); the GPUs exchange hpx::thrust::device_vector rows
+int hpx_main(hpx::program_options::variables_map &vm)
+{
+    const std::size_t this_locality = hpx::get_locality_id();
+    const std::size_t num_localities = hpx::get_num_localities(hpx::launch::sync);
+    const std::string run_flag = vm["run"].as<std::string>();
+    const std::string plan_flag = vm["plan"].as<std::string>();
+    const bool print_result = vm["result"].as<bool>();
+    const bool print_header = vm["header"].as<bool>();
+    const bool transposed_out = vm["transposed_out"].as<bool>();
+    const int device = vm["device"].as<int>();
+    auto t = hpx::chrono::high_resolution_timer();
+    const std::size_t dim_c_x = vm["nx"].as<std::size_t>();
+    const std::size_t dim_r_y = vm["ny"].as<std::size_t>();
+    const std::size_t dim_c_y = dim_r_y / 2 + 1;
+    const std::size_t n_x_local = dim_c_x / num_localities;
+    if (n_x_local * num_localities != dim_c_x)
+    {
+        if (this_locality == 0)
+        {
+            std::cout << "nx (" << dim_c_x << ") must be divisible by the number of localities (" << num_localities
+                      << "), ending program" << std::endl;
+        }
+        return hpx::finalize();
+    }
+
+    hpxfft::fft2D::distributed::loop_gpu::vector_2d values_vec(
+        n_x_local, 2 * dim_c_y, hpxfft::fft2D::distributed::loop_gpu::vector_2d::uninitialized);
+    for (std::size_t i = 0; i < n_x_local; ++i)
+    {
+        for (std::size_t j = 0; j < 2 * dim_c_y; ++j)
+        {
+            values_vec(i, j) = j < dim_r_y ? double(j) : 0.0;
+        }
+    }
+
+    hpxfft::fft2D::distributed::loop_gpu fft_computer;
+    fft_computer.set_transposed_output(transposed_out);
+    auto start_total = t.now();
+    fft_computer.initialize(std::move(values_vec), run_flag, plan_flag, dim_r_y, device);
+    auto stop_init = t.now();
+    values_vec = fft_computer.fft_2d_r2c();
+    auto stop_total = t.now();
+    if (print_result)
+    {
+        hpxfft::util::print_vector_2d(values_vec);
+    }
+
+    const auto total = stop_total - start_total;
+    const auto init = stop_init - start_total;
+    const char *keys[] = { "total",        "h2d",         "first_fftw", "first_split", "first_comm", "second_fftw",
+                           "second_split", "second_comm", "d2h",        "plan",        "plan_flops" };
+    std::cout << "\nLocality " << this_locality << " - distributed GPU - " << run_flag << "\nTotal runtime : " << total
+              << "\nInitialization: " << init;
+    for (const char *k : keys)
+    {
+        std::cout << "\n" << k << ": " << fft_computer.get_measurement(k);
+    }
+    std::cout << std::endl;
+
+    if (this_locality == 0)
+    {
+        std::string runtime_file_path = "runtimes/runtimes_hpx_distributed_loop_gpu.txt";
+        hpxfft::util::create_parent_dir(runtime_file_path);
+        std::ofstream runtime_file(runtime_file_path, std::ios_base::app);
+        if (print_header)
+        {
+            runtime_file << "n_threads;n_x;n_y;n_localities;run_flag;transposed_out;total;initialization;";
+            for (const char *k : keys)
+            {
+                runtime_file << k << ";";
+            }
+            runtime_file << "\n";
+        }
+        runtime_file << hpx::get_os_thread_count() << ";" << dim_c_x << ";" << dim_r_y << ";" << num_localities << ";"
+                     << run_flag << ";" << transposed_out << ";" << total << ";" << init << ";";
+        for (const char *k : keys)
+        {
+            runtime_file << fft_computer.get_measurement(k) << ";";
+        }
+        runtime_file << "\n";
+    }
+    return hpx::finalize();
+}
+
+int main(int argc, char *argv[])
+{
+    using namespace hpx::program_options;
+    options_description desc_commandline;
+    desc_commandline.add_options()(
+        "result", value<bool>()->default_value(0), "Print generated results (default: false)")(
+        "nx", value<std::size_t>()->default_value(8), "Total x dimension")(
+        "ny", value<std::size_t>()->default_value(14), "Total y dimension")(
+        "plan", value<std::string>()->default_value("estimate"), "Accepted for parity with the CPU examples (ignored)")(
+        "run",
+        value<std::string>()->default_value("p2p"),
+        "Exchange of the GPUs: p2p (default) or all_to_all (needs at least three localities)")(
+        "device", value<int>()->default_value(-1), "CUDA device (default: SLURM_LOCALID modulo the devices)")(
+        "header", value<bool>()->default_value(0), "Write runtime file header")(
+        "transposed_out",
+        value<bool>()->default_value(0),
+        "Skip the final transpose and keep the result in (y_local, x) layout (default: false)");
+    hpx::init_params init_args;
+    init_args.desc_cmdline = desc_commandline;
+    // run the entry point on every locality
+    std::vector<std::string> cfg = { "hpx.run_hpx_main!=1" };
+    init_args.cfg = cfg;
+    return hpx::init(argc, argv, init_args);
+}

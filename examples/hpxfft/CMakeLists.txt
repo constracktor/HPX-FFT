@@ -42,3 +42,12 @@ target_link_libraries(hpxfft_distributed_loop_3d_pencil PRIVATE HPXFFT::hpxfft)
 
 add_executable(hpxfft_distributed_loop_3d_slab distributed_loop_3d_slab.cpp)
 target_link_libraries(hpxfft_distributed_loop_3d_slab PRIVATE HPXFFT::hpxfft)
+
+# GPU examples (cuFFT), when the installed HPXFFT has the cuFFT backend
+if(HPXFFT_WITH_CUDA)
+  add_executable(hpxfft_shared_loop_gpu_2d shared_loop_gpu_2d.cpp)
+  target_link_libraries(hpxfft_shared_loop_gpu_2d PRIVATE HPXFFT::hpxfft)
+
+  add_executable(hpxfft_distributed_loop_gpu_2d distributed_loop_gpu_2d.cpp)
+  target_link_libraries(hpxfft_distributed_loop_gpu_2d PRIVATE HPXFFT::hpxfft)
+endif()

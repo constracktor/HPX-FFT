@@ -1,0 +1,109 @@
+#include "../../core/include/hpxfft/2D/shared/loop_gpu.hpp"
+#include "../common/reference_dft.hpp"
+#include "common_gpu.hpp"
+#include <algorithm>
+#include <cmath>
+#include <hpx/hpx_init.hpp>
+#include <stdexcept>
+#include <string>
+
+using hpxfft::fft2D::shared::loop_gpu;
+using vector_2d = hpxfft::util::vector_2d<double>;
+
+namespace
+{
+vector_2d make_input(std::size_t nx, std::size_t ny)
+{
+    const std::size_t dcy = ny / 2 + 1;
+    vector_2d input(nx, 2 * dcy, 0.0);
+    for (std::size_t x = 0; x < nx; ++x)
+    {
+        for (std::size_t y = 0; y < ny; ++y)
+        {
+            input(x, y) = reference::input_value(x, y, 0);
+        }
+    }
+    return input;
+}
+
+double max_error_vs_reference(const vector_2d &out, std::size_t nx, std::size_t ny)
+{
+    const std::size_t dcy = ny / 2 + 1;
+    reference::rfft2 ref(nx, ny);
+    double max_error = 0.0;
+    for (std::size_t x = 0; x < nx; ++x)
+    {
+        for (std::size_t y = 0; y < dcy; ++y)
+        {
+            max_error = std::max(max_error, std::abs(reference::cplx(out(x, 2 * y), out(x, 2 * y + 1)) - ref.at(x, y)));
+        }
+    }
+    return max_error;
+}
+
+int entrypoint(int, char **)
+{
+    // the 4 x 6 example of the CPU tests: rows of 1 2 3 4 0 0
+    {
+        vector_2d input(4, 6, 0.0);
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            input(i, 0) = 1.0;
+            input(i, 1) = 2.0;
+            input(i, 2) = 3.0;
+            input(i, 3) = 4.0;
+        }
+        loop_gpu fft;
+        fft.initialize(std::move(input), "estimate");
+        const vector_2d out = fft.fft_2d_r2c();
+        // only row 0 of the c2c output is non zero (the input is constant in x)
+        CHECK(std::abs(out(0, 0) - 40.0) < 1e-12);
+        CHECK(std::abs(out(0, 2) + 8.0) < 1e-12);
+        CHECK(std::abs(out(0, 3) - 8.0) < 1e-12);
+        CHECK(std::abs(out(0, 4) + 8.0) < 1e-12);
+        CHECK(fft.get_measurement("total") >= 0.0);
+        CHECK(fft.get_measurement("plan_flops") > 0.0);
+    }
+    // against the naive DFT
+    const std::size_t shapes[][2] = { { 12, 10 }, { 1, 10 }, { 5, 62 }, { 9, 64 }, { 4, 126 }, { 8, 70 }, { 33, 30 } };
+    for (const auto &shape : shapes)
+    {
+        loop_gpu fft;
+        fft.initialize(make_input(shape[0], shape[1]), "estimate", shape[1]);
+        const vector_2d out = fft.fft_2d_r2c();
+        INFO("nx " << shape[0] << " ny " << shape[1]);
+        CHECK(max_error_vs_reference(out, shape[0], shape[1]) < 1e-9);
+        for (const char *key : { "h2d", "first_fftw", "second_fftw", "d2h", "total", "plan" })
+        {
+            CHECK(fft.get_measurement(key) >= 0.0);
+        }
+    }
+    // the device resident steps
+    {
+        loop_gpu fft;
+        fft.initialize(make_input(16, 22), "estimate", 22);
+        fft.upload().get();
+        fft.fft_2d_r2c_device().get();
+        const vector_2d out = fft.download().get();
+        CHECK(max_error_vs_reference(out, 16, 22) < 1e-9);
+    }
+    // one transform per initialize, steps in order
+    {
+        loop_gpu fft;
+        CHECK_THROWS_AS(fft.fft_2d_r2c(), std::logic_error);
+        fft.initialize(make_input(4, 6), "estimate", 6);
+        CHECK_THROWS_AS(fft.fft_2d_r2c_device(), std::logic_error);
+        fft.fft_2d_r2c();
+        CHECK_THROWS_AS(fft.fft_2d_r2c(), std::logic_error);
+        // an odd row length cannot be addressed in whole complex values
+        CHECK_THROWS_AS(fft.initialize(vector_2d(4, 7, 0.0), "estimate", 4), std::invalid_argument);
+    }
+    return hpx::finalize();
+}
+}  // namespace
+
+TEST_CASE("shared gpu loop fft 2d r2c produces correct output", "[gpu][shared gpu loop][fft]")
+{
+    HPXFFT_REQUIRE_CUDA_DEVICE();
+    hpx::init(&entrypoint, 0, nullptr);
+}

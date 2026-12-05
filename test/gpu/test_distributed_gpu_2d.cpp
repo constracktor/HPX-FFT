@@ -1,0 +1,145 @@
+// Distributed 2D GPU FFT correctness test: one case per process invocation, on several localities (see
+// run_gpu_localities.sh). Every locality builds its block of a deterministic random input, runs the GPU FFT and
+// compares its output block with a naive DFT reference. Prints one PASS or FAIL line per locality.
+#include "../../core/include/hpxfft/2D/distributed/loop_gpu.hpp"
+#include "../../core/include/hpxfft/util/blocks.hpp"
+#include "../common/reference_dft.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cuda_runtime.h>
+#include <hpx/hpx_init.hpp>
+#include <hpx/modules/program_options.hpp>
+#include <string>
+
+namespace
+{
+constexpr double kPad = 1.0e6;
+
+int hpx_main(hpx::program_options::variables_map &vm)
+{
+    const std::size_t nx = vm["nx"].as<std::size_t>(), ny = vm["ny"].as<std::size_t>();
+    const std::string run = vm["run"].as<std::string>();
+    const bool transposed = vm["transposed"].as<bool>();
+    const bool expect_throw = vm["expect_throw"].as<bool>();
+    const std::size_t me = hpx::get_locality_id();
+    const std::size_t nl = hpx::get_num_localities(hpx::launch::sync);
+    const std::size_t dcy = ny / 2 + 1;
+    bool ok = true;
+    std::string what;
+    try
+    {
+        int ndev = 0;
+        cudaGetDeviceCount(&ndev);
+        const int device = ndev > 0 ? static_cast<int>(me % ndev) : 0;
+        const std::size_t nxl = nx / nl, x0 = me * nxl;
+        hpxfft::fft2D::distributed::loop_gpu::vector_2d v(nxl, 2 * dcy);
+        for (std::size_t i = 0; i < nxl; ++i)
+        {
+            for (std::size_t j = 0; j < 2 * dcy; ++j)
+            {
+                v(i, j) = j < ny ? reference::input_value(x0 + i, j, 0) : kPad;
+            }
+        }
+        hpxfft::fft2D::distributed::loop_gpu f;
+        f.set_transposed_output(transposed);
+        bool initialized = true;
+        try
+        {
+            f.initialize(std::move(v), run, "estimate", ny, device);
+        }
+        catch (const std::exception &e)
+        {
+            initialized = false;
+            what = std::string("rejected: ") + e.what();
+        }
+        if (expect_throw)
+        {
+            ok = !initialized;
+        }
+        else if (!initialized)
+        {
+            ok = false;
+        }
+        else
+        {
+            auto out = f.fft_2d_r2c();
+            reference::rfft2 ref(nx, ny);
+            double scale = 0.0;
+            for (auto &c : ref.v)
+            {
+                scale = std::max(scale, std::abs(c));
+            }
+            const auto yo = hpxfft::util::block_offsets(dcy, nl);
+            const std::size_t rows = transposed ? yo[me + 1] - yo[me] : nxl;
+            const std::size_t cols = transposed ? nx : dcy;
+            if (out.n_row() != rows || out.n_col() != 2 * cols || f.local_y_count() != yo[me + 1] - yo[me]
+                || f.local_y_offset() != yo[me])
+            {
+                ok = false;
+                what = "wrong shape " + std::to_string(out.n_row()) + "x" + std::to_string(out.n_col());
+            }
+            else
+            {
+                double worst = 0.0;
+                for (std::size_t i = 0; i < rows; ++i)
+                {
+                    for (std::size_t j = 0; j < cols; ++j)
+                    {
+                        const reference::cplx e = transposed ? ref.at(j, yo[me] + i) : ref.at(me * rows + i, j);
+                        worst = std::max(worst, std::abs(reference::cplx(out(i, 2 * j), out(i, 2 * j + 1)) - e));
+                    }
+                }
+                what = "max_rel_err=" + std::to_string(worst / scale);
+                ok = worst / scale < 1e-10;
+                for (const char *key : { "total", "h2d", "d2h", "first_comm", "first_fftw", "second_fftw" })
+                {
+                    ok = ok && f.get_measurement(key) >= 0.0;
+                }
+            }
+            // a second transform without initialize must throw on every locality
+            bool threw = false;
+            try
+            {
+                f.fft_2d_r2c();
+            }
+            catch (const std::logic_error &)
+            {
+                threw = true;
+            }
+            ok = ok && threw;
+        }
+    }
+    catch (const std::exception &e)
+    {
+        ok = false;
+        what = std::string("exception: ") + e.what();
+    }
+    std::printf("%s locality %zu gpu2d %zux%zu run=%s transposed=%d %s\n",
+                ok ? "PASS" : "FAIL",
+                me,
+                nx,
+                ny,
+                run.c_str(),
+                int(transposed),
+                what.c_str());
+    std::fflush(stdout);
+    return hpx::finalize();
+}
+}  // namespace
+
+int main(int argc, char **argv)
+{
+    namespace po = hpx::program_options;
+    po::options_description desc("test_distributed_gpu_2d");
+    desc.add_options()("nx", po::value<std::size_t>()->default_value(8), "rows")(
+        "ny", po::value<std::size_t>()->default_value(10), "real values per row")(
+        "run", po::value<std::string>()->default_value("p2p"), "p2p | all_to_all")(
+        "transposed", po::value<bool>()->default_value(false), "transposed output")(
+        "expect_throw", po::value<bool>()->default_value(false), "initialize must be rejected");
+    hpx::init_params p;
+    p.desc_cmdline = desc;
+    // run hpx_main on every locality
+    p.cfg = { "hpx.run_hpx_main!=1" };
+    return hpx::init(hpx_main, argc, argv, p);
+}

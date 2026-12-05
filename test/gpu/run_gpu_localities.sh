@@ -1,0 +1,34 @@
+#!/bin/bash
+# Like test/distributed/localities/run_localities.sh, for the GPU tests: every locality sees exactly one GPU
+# (CUDA_VISIBLE_DEVICES = locality modulo the number of GPUs of the node; HPX allocates the received device rows on the
+# GPU that is current on its threads, so a locality must not see several). Exits with 4 (ctest: skipped) if the machine
+# has no CUDA device. Usage: run_gpu_localities.sh <localities> <exe> [args...]
+ngpu=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU')
+if [ "$ngpu" -eq 0 ]; then
+    echo "no CUDA device"
+    exit 4
+fi
+n=$1; exe=$2; shift 2
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+pids=()
+for ((i = 0; i < n; i++)); do
+    if [ "$n" -eq 1 ]; then
+        extra=""
+    else
+        extra="--hpx:localities=$n --hpx:node=$i"
+    fi
+    CUDA_VISIBLE_DEVICES=$((i % ngpu)) timeout -k 5 180 "$exe" "$@" $extra --hpx:threads=2 --hpx:ignore-batch-env >>"$out" 2>&1 &
+    pids+=($!)
+done
+rc=0
+for pid in "${pids[@]}"; do
+    wait "$pid" || rc=1
+done
+cat "$out"
+passes=$(grep -c '^PASS' "$out")
+if [ "$passes" -ne "$n" ]; then
+    echo "run_gpu_localities: expected $n PASS lines, found $passes"
+    rc=1
+fi
+exit $rc

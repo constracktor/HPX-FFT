@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.23)
+project(cufft_examples LANGUAGES CXX CUDA)
+
+# plain cuFFT reference of the GPU examples (no HPX)
+find_package(CUDAToolkit 12.4 REQUIRED)
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+  set(CMAKE_CUDA_ARCHITECTURES 80)
+endif()
+add_executable(cufft_2d cufft_2d.cu)
+target_link_libraries(cufft_2d PRIVATE CUDA::cufft CUDA::cudart)
