@@ -115,7 +115,7 @@ hpx package describe that setup.
 
 Limitations: double precision only; the scatter and agas variants have no GPU version; `all_to_all` needs at least three
 localities (per direction for the pencil), below that HPX routes it through a root; `srun --mpi=pmix` fails on anvil
-with the Open MPI of the spack view (PMIx munge plugin missing): start the localities as plain processes (TCP
+with the Open MPI of the spack view (PMIx munge plugin missing; it works on the toranj nodes, see `spike/README.md`): start the localities as plain processes (TCP
 parcelport, `CUDA_VISIBLE_DEVICES` per locality) as `test/gpu/run_gpu_localities.sh` does, or set `LAUNCHER=local` for
 the benchmark scripts. Every locality must see exactly one GPU (`--gpu-bind=single:1` or `CUDA_VISIBLE_DEVICES`): HPX
 allocates received device rows on the GPU that is current on its threads, and the classes copy a row that landed on

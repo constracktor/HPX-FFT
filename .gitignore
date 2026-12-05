@@ -27,3 +27,4 @@ __pycache__/
 /spike/*.out
 /test/*.out
 /spike/scaling/raw_*/
+/spike/*.log
