@@ -298,6 +298,7 @@ Notes on the run scripts:
   up to 2^`NODES_POW` nodes) and `END_NODES` (pencil up to `END_NODES`^2 nodes) change that; `RESULT_DIR` sets the result
   directory (the runtime files do not name the parcelport, so use one directory per parcelport) and `REFERENCES=0`
   skips the FFTW MPI and P3DFFT++ runs, which do not depend on the parcelport.
+  `distributed_benchmark.sh` (2D) takes `NODES_POW`, `RESULT_DIR` and `REFERENCES` in the same way.
 - The FFTW and P3DFFT++ scripts pin the OpenMP threads (`OMP_PROC_BIND=close`, `OMP_PLACES=cores`) inside the CPUs that
   Slurm gives each task.
 - The HPX size runs pass `--hpx:ini=hpx.stacks.use_guard_pages=0`: every HPX thread stack with a guard page needs two

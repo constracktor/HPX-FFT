@@ -27,7 +27,7 @@ FFTW_EXECUTABLES=(
 HOSTNAME=$(hostname -s)
 if [[ "$HOSTNAME" == "rostam1" ]]; then
     PARTITION=buran
-    NODES_POW=4
+    NODES_POW=${NODES_POW:-4}
     THREADS=48
     module load gcc/14.2.0
 else
@@ -67,7 +67,10 @@ parcelport_check "$PARCELPORT" || exit 1
 ################################################################################
 # Run benchmarks
 ################################################################################
-RESULT_DIR=$TOP_DIR/distributed_benchmark_on_$PARTITION
+# The runtime files do not name the parcelport: use one RESULT_DIR per parcelport when running several
+RESULT_DIR=${RESULT_DIR:-$TOP_DIR/distributed_benchmark_on_$PARTITION}
+# REFERENCES=0 skips the FFTW MPI runs (they do not depend on the parcelport)
+REFERENCES=${REFERENCES:-1}
 SCRIPT_DIR=$TOP_DIR/benchmark/sbatch_scripts
 
 ################################################################################
@@ -91,15 +94,17 @@ for EXE in "${HPXFFT_EXECUTABLES[@]}"; do
     $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
 done
 
-# Loop over FFTW executables
-RUN_SCRIPT="$SCRIPT_DIR/run_fftw_strong_distributed.sh"
-# Loop over executables
-for EXE in "${FFTW_EXECUTABLES[@]}"; do
-  echo "Running executable: $EXE"
+if [[ "$REFERENCES" == "1" ]]; then
+  # Loop over FFTW executables
+  RUN_SCRIPT="$SCRIPT_DIR/run_fftw_strong_distributed.sh"
+  # Loop over executables
+  for EXE in "${FFTW_EXECUTABLES[@]}"; do
+    echo "Running executable: $EXE"
 
-  $RUN_SCRIPT \
-    $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $THREADS $LOOP $PARTITION
-done
+    $RUN_SCRIPT \
+      $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $THREADS $LOOP $PARTITION
+  done
+fi
 
 ################################################################################
 # Weak scaling
@@ -122,12 +127,14 @@ for EXE in "${HPXFFT_EXECUTABLES[@]}"; do
     $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
 done
 
-# Loop over FFTW executables
-RUN_SCRIPT="$SCRIPT_DIR/run_fftw_weak_distributed.sh"
-# Loop over executables
-for EXE in "${FFTW_EXECUTABLES[@]}"; do
-  echo "Running executable: $EXE"
+if [[ "$REFERENCES" == "1" ]]; then
+  # Loop over FFTW executables
+  RUN_SCRIPT="$SCRIPT_DIR/run_fftw_weak_distributed.sh"
+  # Loop over executables
+  for EXE in "${FFTW_EXECUTABLES[@]}"; do
+    echo "Running executable: $EXE"
 
-  $RUN_SCRIPT \
-    $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $THREADS $LOOP $PARTITION
-done
+    $RUN_SCRIPT \
+      $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $THREADS $LOOP $PARTITION
+  done
+fi
