@@ -294,6 +294,10 @@ Notes on the run scripts:
   Open MPI has to start on the allocated nodes. `lcw` needs an HPX built with `HPX_WITH_PARCELPORT_LCW=ON`; `openshmem` and `gasnet` need the HPX with PR 7519 and 7655 and the
   examples built against it: source its `env.sh` (see above) before the benchmark script. `SMA_SYMMETRIC_SIZE` (default
   1G) and `GASNET_PHYSMEM_MAX` (default 167 GB) override the OpenSHMEM symmetric heap and the GASNet memory limit.
+- `distributed_3D_benchmark.sh` runs 1 to 16 nodes (slab) and 1, 4, 9, 16 nodes (pencil). `NODES_POW` (default 4, slab
+  up to 2^`NODES_POW` nodes) and `END_NODES` (pencil up to `END_NODES`^2 nodes) change that; `RESULT_DIR` sets the result
+  directory (the runtime files do not name the parcelport, so use one directory per parcelport) and `REFERENCES=0`
+  skips the FFTW MPI and P3DFFT++ runs, which do not depend on the parcelport.
 - The FFTW and P3DFFT++ scripts pin the OpenMP threads (`OMP_PROC_BIND=close`, `OMP_PLACES=cores`) inside the CPUs that
   Slurm gives each task.
 - The HPX size runs pass `--hpx:ini=hpx.stacks.use_guard_pages=0`: every HPX thread stack with a guard page needs two

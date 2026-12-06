@@ -27,11 +27,11 @@ FFTW_PENCIL_EXE="$EXAMPLES_DIR/fftw/build/p3dfft_mpi_omp"
 HOSTNAME=$(hostname -s)
 if [[ "$HOSTNAME" == "rostam1" ]]; then
     PARTITION=buran
-    START_NODES_POW=0
-    NODES_POW=4
+    START_NODES_POW=${START_NODES_POW:-0}
+    NODES_POW=${NODES_POW:-4}
     THREADS=48
-    START_NODES=1
-    END_NODES=4
+    START_NODES=${START_NODES:-1}
+    END_NODES=${END_NODES:-4}
     module load gcc/14.2.0
 else
     echo "Hostname is $HOSTNAME — no action taken."
@@ -70,7 +70,10 @@ parcelport_check "$PARCELPORT" || exit 1
 ################################################################################
 # Run benchmarks
 ################################################################################
-RESULT_DIR=$TOP_DIR/distributed_benchmark_on_$PARTITION
+# The runtime files do not name the parcelport: use one RESULT_DIR per parcelport when running several
+RESULT_DIR=${RESULT_DIR:-$TOP_DIR/distributed_benchmark_on_$PARTITION}
+# REFERENCES=0 skips the FFTW MPI and P3DFFT++ runs (they do not depend on the parcelport)
+REFERENCES=${REFERENCES:-1}
 SCRIPT_DIR=$TOP_DIR/benchmark/sbatch_scripts
 
 ################################################################################
@@ -94,15 +97,17 @@ for EXE in "${HPXFFT_EXECUTABLES[@]}"; do
   $RUN_SCRIPT \
     $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
 done
-# Loop over FFTW executables
-RUN_SCRIPT="$SCRIPT_DIR/run_fftw_strong_distributed.sh"
-# Loop over executables
-for EXE in "${FFTW_EXECUTABLES[@]}"; do
-  echo "Running executable: $EXE"
+if [[ "$REFERENCES" == "1" ]]; then
+  # Loop over FFTW executables
+  RUN_SCRIPT="$SCRIPT_DIR/run_fftw_strong_distributed.sh"
+  # Loop over executables
+  for EXE in "${FFTW_EXECUTABLES[@]}"; do
+    echo "Running executable: $EXE"
 
-  $RUN_SCRIPT \
-    $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $THREADS $LOOP $PARTITION
-done
+    $RUN_SCRIPT \
+      $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $THREADS $LOOP $PARTITION
+  done
+fi
 
 # Strong Scaling Pencil Decomposition
 
@@ -113,13 +118,15 @@ $RUN_SCRIPT \
   $HPXFFT_PENCIL_EXE $FFTW_PLAN $START_NODES $END_NODES $BASE_SIZE_PENCIL $COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
 
 
-# Loop over FFTW executables
-RUN_SCRIPT="$SCRIPT_DIR/run_p3dfft_strong_distributed.sh"
-# Loop over executables
-echo "Running executable: $FFTW_PENCIL_EXE"
+if [[ "$REFERENCES" == "1" ]]; then
+  # Loop over FFTW executables
+  RUN_SCRIPT="$SCRIPT_DIR/run_p3dfft_strong_distributed.sh"
+  # Loop over executables
+  echo "Running executable: $FFTW_PENCIL_EXE"
 
-$RUN_SCRIPT \
-  $FFTW_PENCIL_EXE $FFTW_PLAN $START_NODES $END_NODES $BASE_SIZE_PENCIL $THREADS $LOOP $PARTITION
+  $RUN_SCRIPT \
+    $FFTW_PENCIL_EXE $FFTW_PLAN $START_NODES $END_NODES $BASE_SIZE_PENCIL $THREADS $LOOP $PARTITION
+fi
 
 ################################################################################
 # Weak scaling
@@ -142,12 +149,14 @@ for EXE in "${HPXFFT_EXECUTABLES[@]}"; do
     $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
 done
 
-# Loop over FFTW executables
-RUN_SCRIPT="$SCRIPT_DIR/run_fftw_weak_distributed.sh"
-# Loop over executables
-for EXE in "${FFTW_EXECUTABLES[@]}"; do
-  echo "Running executable: $EXE"
+if [[ "$REFERENCES" == "1" ]]; then
+  # Loop over FFTW executables
+  RUN_SCRIPT="$SCRIPT_DIR/run_fftw_weak_distributed.sh"
+  # Loop over executables
+  for EXE in "${FFTW_EXECUTABLES[@]}"; do
+    echo "Running executable: $EXE"
 
-  $RUN_SCRIPT \
-    $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $THREADS $LOOP $PARTITION
-done
+    $RUN_SCRIPT \
+      $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $THREADS $LOOP $PARTITION
+  done
+fi
