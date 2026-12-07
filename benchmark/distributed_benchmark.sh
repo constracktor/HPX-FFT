@@ -25,7 +25,8 @@ FFTW_EXECUTABLES=(
 
 # Get current hostname
 HOSTNAME=$(hostname -s)
-if [[ "$HOSTNAME" == "rostam1" ]]; then
+# HPXFFT_IN_ALLOCATION=1: started with sbatch inside a buran allocation (e.g. 16 nodes), see parcelport.sh
+if [[ "$HOSTNAME" == "rostam1" || ( "${HPXFFT_IN_ALLOCATION:-0}" == "1" && "${SLURM_JOB_PARTITION:-}" == "buran" ) ]]; then
     PARTITION=buran
     NODES_POW=${NODES_POW:-4}
     THREADS=48
@@ -83,7 +84,7 @@ cd $RESULT_DIR/strong_scaling
 # Config
 LOOP=10
 BASE_SIZE=16384
-START_NODES_POW=0
+START_NODES_POW=${START_NODES_POW:-0}
 
 # Loop over HPX-FFT executables
 RUN_SCRIPT="$SCRIPT_DIR/run_hpxfft_strong_distributed.sh"

@@ -25,7 +25,8 @@ FFTW_PENCIL_EXE="$EXAMPLES_DIR/fftw/build/p3dfft_mpi_omp"
 
 # Get current hostname
 HOSTNAME=$(hostname -s)
-if [[ "$HOSTNAME" == "rostam1" ]]; then
+# HPXFFT_IN_ALLOCATION=1: started with sbatch inside a buran allocation (e.g. 16 nodes), see parcelport.sh
+if [[ "$HOSTNAME" == "rostam1" || ( "${HPXFFT_IN_ALLOCATION:-0}" == "1" && "${SLURM_JOB_PARTITION:-}" == "buran" ) ]]; then
     PARTITION=buran
     START_NODES_POW=${START_NODES_POW:-0}
     NODES_POW=${NODES_POW:-4}

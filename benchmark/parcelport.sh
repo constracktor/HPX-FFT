@@ -11,7 +11,7 @@
 #                  GASNET_PHYSMEM_MAX (default 167 GB) skips the 30 s probe of the pinnable memory at start-up.
 # Both run inside their own allocation (launch_in_allocation.sh: an sbatch --wait job per run, started from the login
 # node like the srun steps), where Open MPI finds the Slurm nodes; HPX must not read the batch environment then
-# (--hpx:ignore-batch-env).
+# (--hpx:ignore-batch-env). With HPXFFT_IN_ALLOCATION=1 (a script started with sbatch) they run in that allocation.
 PARCELPORT_LIST="tcp/mpi/lci/lcw/openshmem/gasnet"
 PARCELPORT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -39,6 +39,8 @@ parcelport_setup() {
             ;;
         openshmem | gasnet)
             local alloc="$PARCELPORT_DIR/launch_in_allocation.sh -p $partition -N $nodes -c $threads --"
+            # HPXFFT_IN_ALLOCATION=1: the caller already runs inside an allocation of at least $nodes nodes (sbatch job)
+            [[ "${HPXFFT_IN_ALLOCATION:-0}" == "1" ]] && alloc=""
             local map="-n $nodes --map-by ppr:1:node --bind-to none"
             if [[ "$pp" == "openshmem" ]]; then
                 COMMAND="$alloc oshrun $map --mca osc ucx -x SMA_SYMMETRIC_SIZE=${SMA_SYMMETRIC_SIZE:-1G} -x LD_LIBRARY_PATH $NUMA"
