@@ -45,9 +45,11 @@ NY_OFFSET=0
 if [[ "$(basename "$EXECUTABLE")" == *"agas"* ]]; then
     NY_OFFSET=2
 fi
-ARGUMENTS="--nx=$BASE_SIZE --ny=$((BASE_SIZE - NY_OFFSET)) --plan=$2 --run=$6"
+# the size of the first node count is BASE_SIZE times its number of nodes (1 when starting at 2^0)
+START_NODES_COUNT=$((2**POW_START))
+ARGUMENTS="--nx=$((BASE_SIZE*START_NODES_COUNT)) --ny=$((BASE_SIZE*START_NODES_COUNT - NY_OFFSET)) --plan=$2 --run=$6"
 if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
-    ARGUMENTS="--nx=$BASE_SIZE --ny=$BASE_SIZE --nz=$BASE_SIZE --plan=$2 --run=$6"
+    ARGUMENTS="--nx=$((BASE_SIZE*START_NODES_COUNT)) --ny=$BASE_SIZE --nz=$BASE_SIZE --plan=$2 --run=$6"
 fi
 
 # Weak scaling loop from 2^pow_start to 2^pow_stop nodes
