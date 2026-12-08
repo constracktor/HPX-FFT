@@ -87,3 +87,13 @@ if(P3DFFT_LIB AND P3DFFT_INCLUDE_DIR)
 else()
   message(STATUS "P3DFFT not found: p3dfft_mpi_omp is not built")
 endif()
+
+# heFFT (optional): set Heffte_ROOT (or CMAKE_PREFIX_PATH) to the heFFT install
+find_package(Heffte CONFIG QUIET)
+if(Heffte_FOUND AND Heffte_FFTW_FOUND)
+  add_executable(heffte_mpi_3d heffte_mpi_3d.cpp)
+  target_link_libraries(heffte_mpi_3d Heffte::Heffte PkgConfig::FFTW
+                        ${FFTW_OMP_LIB} OpenMP::OpenMP_CXX MPI::MPI_CXX)
+else()
+  message(STATUS "heFFT with FFTW backend not found: heffte_mpi_3d is not built")
+endif()
