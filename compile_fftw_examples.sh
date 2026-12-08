@@ -42,6 +42,7 @@ cd examples/fftw
 BUILD_DIR=build
 CMAKE_COMMAND=cmake
 rm -rf $BUILD_DIR && mkdir $BUILD_DIR && cd $BUILD_DIR
-$CMAKE_COMMAND .. -DCMAKE_BUILD_TYPE=Release
+# optional heFFT reference (heffte_mpi_3d): HEFFTE_ROOT=<heFFT install prefix>
+$CMAKE_COMMAND .. -DCMAKE_BUILD_TYPE=Release ${HEFFTE_ROOT:+-DHeffte_ROOT=$HEFFTE_ROOT}
 make -j
 
