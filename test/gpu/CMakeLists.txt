@@ -8,6 +8,18 @@ foreach(name gpu_kernels gpu_util cuda_polling cufft_adapter
   set_tests_properties(test_${name} PROPERTIES LABELS gpu SKIP_RETURN_CODE 4)
 endforeach()
 
+# the rows of the GPU exchange: nvcc, for the Thrust vectors of HPX, with the
+# architectures of hpxfft (the Thrust types it shares with hpxfft are in an ABI
+# namespace that contains them)
+add_hpxfft_test(test_device_exchange test_device_exchange.cu)
+target_link_libraries(test_device_exchange PRIVATE CUDA::cudart)
+set_target_properties(test_device_exchange PROPERTIES CUDA_STANDARD 20)
+if(HPXFFT_CUDA_ARCHITECTURES)
+  set_target_properties(test_device_exchange
+                        PROPERTIES CUDA_ARCHITECTURES "${HPXFFT_CUDA_ARCHITECTURES}")
+endif()
+set_tests_properties(test_device_exchange PROPERTIES LABELS gpu SKIP_RETURN_CODE 4)
+
 # the distributed GPU loops on several localities (one process per locality, one
 # GPU each when the node has enough GPUs, otherwise the localities share them)
 foreach(name distributed_gpu_2d distributed_gpu_3d distributed_gpu_3d_pencil)

@@ -1,0 +1,111 @@
+// The rows of the GPU exchange (hpxfft::util::comm_row_t, make_row) are pooled device memory without element
+// initialization: the pack has to overwrite all of it. nvcc: the Thrust vectors of the rows need it.
+#include "../../core/include/hpxfft/util/cuda_check.hpp"
+#include "../../core/include/hpxfft/util/device_exchange.hpp"
+#include "../../core/include/hpxfft/util/gpu_kernels.hpp"
+#include "common_gpu.hpp"
+#include <cstring>
+#include <hpx/hpx_init.hpp>
+#include <vector>
+
+using hpxfft::util::comm_row_t;
+using hpxfft::util::make_row;
+
+namespace
+{
+// set by the entrypoint once all its checks ran
+bool entrypoint_completed = false;
+
+std::vector<double> to_host(const comm_row_t &row)
+{
+    std::vector<double> h(row.size());
+    HPXFFT_CUDA_CHECK(
+        cudaMemcpy(h.data(), thrust::raw_pointer_cast(row.data()), h.size() * sizeof(double), cudaMemcpyDeviceToHost));
+    return h;
+}
+
+// bitwise: NaN payloads included
+bool same_bits(const std::vector<double> &a, const std::vector<double> &b)
+{
+    return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(double)) == 0;
+}
+
+int entrypoint(int, char **)
+{
+    cudaStream_t s;
+    HPXFFT_CUDA_CHECK(cudaStreamCreateWithFlags(&s, cudaStreamNonBlocking));
+    // a source matrix of 9 x 11 complex values; the block packed is 9 rows x 7 columns from column 3
+    constexpr std::size_t rows = 9, ld = 11, cols = 7, first = 3, count = rows * cols;
+    std::vector<double2> host_src(rows * ld);
+    for (std::size_t i = 0; i < host_src.size(); ++i)
+    {
+        host_src[i] = make_double2(1.0 + double(i), -0.25 * double(i));
+    }
+    std::vector<double> want;
+    for (std::size_t r = 0; r < rows; ++r)
+    {
+        for (std::size_t c = 0; c < cols; ++c)
+        {
+            want.push_back(host_src[r * ld + first + c].x);
+            want.push_back(host_src[r * ld + first + c].y);
+        }
+    }
+    double2 *src = nullptr;
+    HPXFFT_CUDA_CHECK(cudaMalloc(&src, host_src.size() * sizeof(double2)));
+    HPXFFT_CUDA_CHECK(cudaMemcpy(src, host_src.data(), host_src.size() * sizeof(double2), cudaMemcpyHostToDevice));
+
+    // a row full of NaN goes back to the pool; a new row of the same size usually gets the same memory back, which
+    // make_row must not fill
+    {
+        const double *previous = nullptr;
+        {
+            comm_row_t poisoned = make_row(count);
+            HPXFFT_CUDA_CHECK(cudaMemset(thrust::raw_pointer_cast(poisoned.data()), 0xff, 2 * count * sizeof(double)));
+            HPXFFT_CUDA_CHECK(cudaDeviceSynchronize());
+            previous = thrust::raw_pointer_cast(poisoned.data());
+        }
+        comm_row_t row = make_row(count);
+        CHECK(row.size() == 2 * count);
+        if (thrust::raw_pointer_cast(row.data()) == previous)
+        {
+            double nan_value;
+            std::memset(&nan_value, 0xff, sizeof nan_value);
+            CHECK(same_bits(to_host(row), std::vector<double>(2 * count, nan_value)));
+        }
+        else
+        {
+            WARN("the pool returned other memory: the no-fill check is skipped");
+        }
+        // the dense pack writes every element
+        hpxfft::util::gpu::copy_block(src + first, ld, hpxfft::util::as_double2(row), cols, rows, cols, s);
+        HPXFFT_CUDA_CHECK(cudaStreamSynchronize(s));
+        CHECK(same_bits(to_host(row), want));
+
+        // the other operations on rows still run on the device: copies, resize with a value
+        comm_row_t copy(row);
+        CHECK(same_bits(to_host(copy), want));
+        copy.resize(2 * count + 4, 0.5);
+        std::vector<double> longer = want;
+        longer.insert(longer.end(), 4, 0.5);
+        CHECK(same_bits(to_host(copy), longer));
+
+        // the mailbox on this locality: the row sent is the one received (a local action: no serialization; HPX's
+        // archives do not compile in nvcc translation units, the distributed tests cover the received rows)
+        hpx::future<comm_row_t> incoming = hpxfft::util::mailbox::receive("test_device_exchange", 0, 0);
+        hpxfft::util::mailbox::send(0, "test_device_exchange", 0, 0, std::move(row)).get();
+        CHECK(same_bits(to_host(incoming.get()), want));
+    }
+    HPXFFT_CUDA_CHECK(cudaFree(src));
+    HPXFFT_CUDA_CHECK(cudaStreamDestroy(s));
+    entrypoint_completed = true;
+    return hpx::finalize();
+}
+}  // namespace
+
+TEST_CASE("gpu exchange rows are not initialized and fully overwritten by the pack", "[gpu][exchange]")
+{
+    HPXFFT_REQUIRE_CUDA_DEVICE();
+    entrypoint_completed = false;
+    REQUIRE(hpx::init(&entrypoint, 0, nullptr) == 0);
+    REQUIRE(entrypoint_completed);
+}

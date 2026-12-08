@@ -6,6 +6,9 @@ pkg_search_module(FFTW REQUIRED fftw3 IMPORTED_TARGET)
 
 # GPU build: hpxfft was built with the cuFFT backend (set by the root CMakeLists.txt at install time)
 set(HPXFFT_WITH_CUDA @HPXFFT_WITH_CUDA@)
+# the CUDA architectures hpxfft was compiled for: nvcc code that shares Thrust types with hpxfft must use the same ones
+# (Thrust's ABI namespace contains them)
+set(HPXFFT_CUDA_ARCHITECTURES "@CMAKE_CUDA_ARCHITECTURES@")
 if(HPXFFT_WITH_CUDA)
   enable_language(CUDA)
   find_dependency(CUDAToolkit 12.4)
