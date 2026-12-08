@@ -3,7 +3,7 @@
 # Benchmark script for the distributed GPU FFT (one GPU per locality): strong or weak scaling over the number of GPUs
 # $1: Executable name (hpxfft_distributed_loop_gpu_2d)
 # $2: Scaling (strong/weak)
-# $3: Exchange of the GPUs (p2p/all_to_all)
+# $3: Exchange of the GPUs (mailbox/p2p/all_to_all)
 # $4: Transport: mpi_device (CUDA-aware MPI parcelport, device memory), mpi_staged (MPI parcelport, HPX stages the
 #     device data through pinned host memory), tcp, ucx or nccl (device conduits)
 # $5: Smallest number of GPUs (exponent: 2^n)
@@ -15,7 +15,9 @@
 # $11: Number of CPU threads per locality (default 8)
 # Environment: LAUNCHER=local starts the localities as plain processes of this node (TCP parcelport, one GPU each through
 # CUDA_VISIBLE_DEVICES, at most GPUS_PER_NODE localities, no srun inside): for machines where srun --mpi=pmix does not
-# work (anvil: the PMIx of the spack Open MPI misses its munge plugin). Run it inside an allocation of that node.
+# work (anvil: the PMIx of the spack Open MPI misses its munge plugin). Run it inside an allocation of that node. It
+# needs transport tcp: any other one is an error.
+# The transport is recorded in the runtime file (column transport, --transport_label).
 
 pwd; hostname; date
 SCALING=$2
@@ -36,6 +38,10 @@ case $TRANSPORT in
     ucx | nccl) NETWORK="--hpx:ini=hpx.parcel.mpi.enable=1 --hpx:ini=hpx.parcel.tcp.enable=0 --hpx:ini=hpx.parcel.device_conduit=$TRANSPORT" ;;
     *) echo "Unknown transport $TRANSPORT"; exit 1 ;;
 esac
+if [ "${LAUNCHER:-srun}" == "local" ] && [ "$TRANSPORT" != "tcp" ]; then
+    echo "LAUNCHER=local runs the TCP parcelport only: transport $TRANSPORT is not possible, use tcp"
+    exit 1
+fi
 # one run of the program on $1 localities with the arguments $2
 run_once() {
     local localities=$1 arguments=$2 header=$3
@@ -65,7 +71,7 @@ do
     else
         NX=$BASE_SIZE
     fi
-    ARGUMENTS="--nx=$NX --ny=$BASE_SIZE --run=$FLAG"
+    ARGUMENTS="--nx=$NX --ny=$BASE_SIZE --run=$FLAG --transport_label=$TRANSPORT"
     for (( j=0; j<LOOP; j++ ))
     do
         echo "Running: $i localities, $EXECUTABLE $ARGUMENTS ($TRANSPORT)"

@@ -16,6 +16,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
     const bool print_header = vm["header"].as<bool>();
     const bool transposed_out = vm["transposed_out"].as<bool>();
     const int device = vm["device"].as<int>();
+    const std::string transport_label = vm["transport_label"].as<std::string>();
     auto t = hpx::chrono::high_resolution_timer();
     const std::size_t dim_c_x = vm["nx"].as<std::size_t>();
     const std::size_t dim_r_y = vm["ny"].as<std::size_t>();
@@ -106,7 +107,8 @@ int hpx_main(hpx::program_options::variables_map &vm)
             {
                 runtime_file << (std::string(k) == "total" ? "fft_total" : k) << ";";
             }
-            runtime_file << "\n";
+            // appended after the old columns: readers of the old layout still find theirs in place
+            runtime_file << "transport;\n";
         }
         runtime_file << hpx::get_os_thread_count() << ";" << dim_c_x << ";" << dim_r_y << ";" << num_localities << ";"
                      << run_flag << ";" << transposed_out << ";" << total << ";" << init << ";";
@@ -114,7 +116,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
         {
             runtime_file << fft_computer.get_measurement(k) << ";";
         }
-        runtime_file << "\n";
+        runtime_file << transport_label << ";\n";
     }
     return hpx::finalize();
 }
@@ -132,6 +134,9 @@ int main(int argc, char *argv[])
         value<std::string>()->default_value("mailbox"),
         "Exchange of the GPUs: mailbox (default), p2p or all_to_all (needs at least three localities)")(
         "device", value<int>()->default_value(-1), "CUDA device (default: SLURM_LOCALID modulo the devices)")(
+        "transport_label",
+        value<std::string>()->default_value("unknown"),
+        "Name of the transport recorded in the runtime file (column transport; the program does not choose it)")(
         "repeat", value<std::size_t>()->default_value(1), "Initialize and transform this many times (default: 1)")(
         "sync",
         value<bool>()->default_value(1),
