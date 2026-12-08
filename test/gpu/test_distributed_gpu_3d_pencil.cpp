@@ -10,6 +10,7 @@
 #include <cuda_runtime.h>
 #include <hpx/hpx_init.hpp>
 #include <hpx/modules/program_options.hpp>
+#include <stdexcept>
 #include <string>
 
 namespace
@@ -22,6 +23,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
     const std::string run = vm["run"].as<std::string>();
     const bool transposed = vm["transposed"].as<bool>();
     const bool expect_throw = vm["expect_throw"].as<bool>();
+    const std::string expect_what = vm["expect_what"].as<std::string>();
     const std::size_t me = hpx::get_locality_id();
     const std::size_t nl = hpx::get_num_localities(hpx::launch::sync);
     const std::size_t q = static_cast<std::size_t>(std::sqrt(double(nl)) + 0.5);
@@ -55,19 +57,27 @@ int hpx_main(hpx::program_options::variables_map &vm)
         hpxfft::fft3D::distributed::pencil_gpu f;
         f.set_transposed_output(transposed);
         f.set_synchronize_after_upload(vm["sync"].as<bool>());
-        bool initialized = true;
+        // a rejection is a std::invalid_argument (with --expect_what in its message); any other exception (e.g. a
+        // CUDA failure) is not the expected rejection
+        bool initialized = true, rejected = false;
         try
         {
             f.initialize(std::move(v), run, "estimate", nz, device);
         }
-        catch (const std::exception &e)
+        catch (const std::invalid_argument &e)
         {
             initialized = false;
             what = std::string("rejected: ") + e.what();
+            rejected = what.find(expect_what) != std::string::npos;
+        }
+        catch (const std::exception &e)
+        {
+            initialized = false;
+            what = std::string("unexpected exception: ") + e.what();
         }
         if (expect_throw)
         {
-            ok = !initialized;
+            ok = rejected;
         }
         else if (!initialized)
         {
@@ -182,6 +192,9 @@ int main(int argc, char **argv)
         "run", po::value<std::string>()->default_value("p2p"), "p2p | all_to_all")(
         "transposed", po::value<bool>()->default_value(false), "transposed output")(
         "expect_throw", po::value<bool>()->default_value(false), "initialize must be rejected")(
+        "expect_what",
+        po::value<std::string>()->default_value(""),
+        "part of the message of the expected std::invalid_argument")(
         "sync", po::value<bool>()->default_value(false), "barrier after the upload")(
         "high_device", po::value<bool>()->default_value(false), "devices counted from the last one");
     hpx::init_params p;

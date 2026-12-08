@@ -76,7 +76,8 @@ add_gpu_distributed_test(
   --ny=37
   --run=all_to_all
   --transposed=0)
-# rejected on every locality: unknown flag, all_to_all below three localities
+# rejected on every locality (std::invalid_argument with --expect_what in its
+# message): unknown flag, all_to_all below three localities
 add_gpu_distributed_test(
   gpu_dist_reject_unknown_flag
   test_distributed_gpu_2d
@@ -84,7 +85,8 @@ add_gpu_distributed_test(
   --nx=8
   --ny=6
   --run=scatter
-  --expect_throw=1)
+  --expect_throw=1
+  --expect_what=Unsupported)
 # an odd row length is not a whole number of complex values
 add_gpu_distributed_test(
   gpu_dist_reject_odd_row
@@ -93,7 +95,8 @@ add_gpu_distributed_test(
   --nx=8
   --ny=10
   --odd_row=1
-  --expect_throw=1)
+  --expect_throw=1
+  --expect_what=even)
 add_gpu_distributed_test(
   gpu_dist_reject_all_to_all_L2
   test_distributed_gpu_2d
@@ -101,7 +104,8 @@ add_gpu_distributed_test(
   --nx=8
   --ny=6
   --run=all_to_all
-  --expect_throw=1)
+  --expect_throw=1
+  --expect_what=three)
 
 # 3D slab, case "nx,ny,nz": uneven y blocks (13, 7, 6 rows), odd and even nz
 foreach(l 1 2 3 4)
@@ -157,7 +161,8 @@ add_gpu_distributed_test(
   --ny=6
   --nz=10
   --run=all_to_all
-  --expect_throw=1)
+  --expect_throw=1
+  --expect_what=three)
 
 # 3D pencil on 1, 4, 9 localities (q = 1, 2, 3 per direction), case "nx,ny,nz":
 # nx and ny divisible by q, uneven z blocks
@@ -201,7 +206,8 @@ add_gpu_distributed_test(
   --nx=8
   --ny=8
   --nz=10
-  --expect_throw=1)
+  --expect_throw=1
+  --expect_what=square)
 add_gpu_distributed_test(
   gpu_dist_3d_pencil_reject_all_to_all_L4
   test_distributed_gpu_3d_pencil
@@ -210,7 +216,8 @@ add_gpu_distributed_test(
   --ny=8
   --nz=10
   --run=all_to_all
-  --expect_throw=1)
+  --expect_throw=1
+  --expect_what=three)
 
 # the "mailbox" exchange (plain action deposits the rows in a mailbox of the
 # destination, no channel communicator): 2D, 3D slab and pencil, also with 2

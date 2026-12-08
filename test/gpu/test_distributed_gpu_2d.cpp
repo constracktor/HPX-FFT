@@ -11,6 +11,7 @@
 #include <hpx/hpx_init.hpp>
 #include <hpx/modules/program_options.hpp>
 #include <optional>
+#include <stdexcept>
 #include <string>
 
 namespace
@@ -23,6 +24,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
     const std::string run = vm["run"].as<std::string>();
     const bool transposed = vm["transposed"].as<bool>();
     const bool expect_throw = vm["expect_throw"].as<bool>();
+    const std::string expect_what = vm["expect_what"].as<std::string>();
     const std::size_t me = hpx::get_locality_id();
     const std::size_t nl = hpx::get_num_localities(hpx::launch::sync);
     const std::size_t dcy = ny / 2 + 1;
@@ -58,20 +60,28 @@ int hpx_main(hpx::program_options::variables_map &vm)
         hpxfft::fft2D::distributed::loop_gpu f;
         f.set_transposed_output(transposed);
         f.set_synchronize_after_upload(vm["sync"].as<bool>());
-        bool initialized = true;
+        // a rejection is a std::invalid_argument (with --expect_what in its message); any other exception (e.g. a
+        // CUDA failure) is not the expected rejection
+        bool initialized = true, rejected = false;
         try
         {
             f.initialize(std::move(v), run, "estimate", ny, device);
         }
-        catch (const std::exception &e)
+        catch (const std::invalid_argument &e)
         {
             initialized = false;
             what = std::string("rejected: ") + e.what();
+            rejected = what.find(expect_what) != std::string::npos;
+        }
+        catch (const std::exception &e)
+        {
+            initialized = false;
+            what = std::string("unexpected exception: ") + e.what();
         }
         earlier.reset();
         if (expect_throw)
         {
-            ok = !initialized;
+            ok = rejected;
         }
         else if (!initialized)
         {
@@ -153,6 +163,9 @@ int main(int argc, char **argv)
         "run", po::value<std::string>()->default_value("p2p"), "p2p | all_to_all")(
         "transposed", po::value<bool>()->default_value(false), "transposed output")(
         "expect_throw", po::value<bool>()->default_value(false), "initialize must be rejected")(
+        "expect_what",
+        po::value<std::string>()->default_value(""),
+        "part of the message of the expected std::invalid_argument")(
         "sync", po::value<bool>()->default_value(false), "barrier after the upload")(
         "overlap", po::value<bool>()->default_value(false), "another object lives until before the transform")(
         "odd_row", po::value<bool>()->default_value(false), "rows of an odd number of values")(
