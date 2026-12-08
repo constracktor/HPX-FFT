@@ -91,9 +91,13 @@ endif()
 # heFFT (optional): set Heffte_ROOT (or CMAKE_PREFIX_PATH) to the heFFT install
 find_package(Heffte CONFIG QUIET)
 if(Heffte_FOUND AND Heffte_FFTW_FOUND)
+  add_executable(heffte_mpi_2d heffte_mpi_2d.cpp)
+  target_link_libraries(heffte_mpi_2d Heffte::Heffte PkgConfig::FFTW
+                        ${FFTW_OMP_LIB} OpenMP::OpenMP_CXX MPI::MPI_CXX)
+
   add_executable(heffte_mpi_3d heffte_mpi_3d.cpp)
   target_link_libraries(heffte_mpi_3d Heffte::Heffte PkgConfig::FFTW
                         ${FFTW_OMP_LIB} OpenMP::OpenMP_CXX MPI::MPI_CXX)
 else()
-  message(STATUS "heFFT with FFTW backend not found: heffte_mpi_3d is not built")
+  message(STATUS "heFFT with FFTW backend not found: heffte_mpi_2d/3d are not built")
 endif()
