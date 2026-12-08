@@ -134,3 +134,65 @@ TEST_CASE("gpu copy_block copies a sub-matrix between different leading dimensio
     CHECK(wrong == 0);
     HPXFFT_CUDA_CHECK(cudaStreamDestroy(stream));
 }
+
+TEST_CASE("gpu copy_box3d permutes a box with uneven extents", "[gpu][kernels]")
+{
+    HPXFFT_REQUIRE_CUDA_DEVICE();
+    cudaStream_t stream;
+    HPXFFT_CUDA_CHECK(cudaStreamCreate(&stream));
+    // a box of n0 x n1 x n2 inside a larger input (offset, padded strides), written to an output in another order of
+    // the dimensions: out[i2][i0][i1] (i1 contiguous), with a padded output too. Extents not multiples of the tiles.
+    const std::size_t N0 = 7, N1 = 11, N2 = 37;      // input array, i2 contiguous
+    const std::size_t n0 = 5, n1 = 9, n2 = 33;       // the box
+    const std::size_t o0 = 1, o1 = 2, o2 = 3;        // its start in the input
+    const std::size_t is2 = 1, is1 = N2, is0 = N1 * N2;
+    const std::size_t ld1 = n1 + 3;                  // padded output rows
+    const std::size_t os1 = 1, os0 = ld1, os2 = n0 * ld1;
+    const std::size_t in_size = N0 * N1 * N2, out_size = n2 * os2;
+    std::size_t wrong = 0, untouched = 0;
+    {  // the device buffers must be freed before the stream is destroyed
+        host_matrix in(1, in_size);
+        const double2 fill = make_double2(-7.0, 7.0);
+        std::vector<double2> result(out_size, fill);
+        hpxfft::util::device_buffer<double2> d_in(in_size, stream), d_out(out_size, stream);
+        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(d_in.data(), in.v.data(), d_in.bytes(), cudaMemcpyHostToDevice, stream));
+        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(d_out.data(), result.data(), d_out.bytes(), cudaMemcpyHostToDevice, stream));
+        hpxfft::util::gpu::copy_box3d(d_in.data() + o0 * is0 + o1 * is1 + o2 * is2,
+                                      is0,
+                                      is1,
+                                      is2,
+                                      d_out.data(),
+                                      os0,
+                                      os1,
+                                      os2,
+                                      n0,
+                                      n1,
+                                      n2,
+                                      stream);
+        HPXFFT_CUDA_CHECK(
+            cudaMemcpyAsync(result.data(), d_out.data(), d_out.bytes(), cudaMemcpyDeviceToHost, stream));
+        HPXFFT_CUDA_CHECK(cudaStreamSynchronize(stream));
+        // host reference
+        std::vector<double2> expected(out_size, fill);
+        for (std::size_t i0 = 0; i0 < n0; ++i0)
+        {
+            for (std::size_t i1 = 0; i1 < n1; ++i1)
+            {
+                for (std::size_t i2 = 0; i2 < n2; ++i2)
+                {
+                    expected[i0 * os0 + i1 * os1 + i2 * os2] =
+                        in.v[(o0 + i0) * is0 + (o1 + i1) * is1 + (o2 + i2) * is2];
+                }
+            }
+        }
+        for (std::size_t i = 0; i < out_size; ++i)
+        {
+            wrong += (expected[i].x != result[i].x || expected[i].y != result[i].y);
+            untouched += (result[i].x == fill.x && result[i].y == fill.y);
+        }
+    }
+    CHECK(wrong == 0);
+    // the padding of the output rows stays as it was
+    CHECK(untouched == n2 * n0 * (ld1 - n1));
+    HPXFFT_CUDA_CHECK(cudaStreamDestroy(stream));
+}

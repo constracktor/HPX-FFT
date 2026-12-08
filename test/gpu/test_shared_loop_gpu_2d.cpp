@@ -4,10 +4,14 @@
 #include "common_gpu.hpp"
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <hpx/hpx_init.hpp>
+#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unistd.h>
 
 using hpxfft::fft2D::shared::loop_gpu;
 using vector_2d = hpxfft::util::vector_2d<double>;
@@ -139,6 +143,68 @@ int entrypoint(int, char **)
         CHECK(max_error_vs_reference(fft.fft_2d_r2c(), 8, 10) < 1e-9);
         HPXFFT_CUDA_CHECK(cudaGetDevice(&current));
         CHECK(current == before);
+    }
+    // odd numbers of real values per row (ny / 2 + 1 complex values, one more padding value)
+    {
+        const std::size_t odd[][2] = { { 7, 9 }, { 6, 15 }, { 10, 33 }, { 4, 3 } };
+        for (const auto &shape : odd)
+        {
+            for (const bool fused : { true, false })
+            {
+                loop_gpu fft;
+                fft.set_fused_plan(fused);
+                fft.initialize(make_input(shape[0], shape[1]), "estimate", shape[1]);
+                INFO("odd ny: nx " << shape[0] << " ny " << shape[1] << (fused ? " fused" : " separate plans"));
+                CHECK(max_error_vs_reference(fft.fft_2d_r2c(), shape[0], shape[1]) < 1e-9);
+            }
+        }
+    }
+    // one object initialized again: after a transform with another shape, and before the transform of a pending
+    // initialize (the second one replaces it)
+    {
+        loop_gpu fft;
+        fft.initialize(make_input(12, 10), "estimate", 10);
+        CHECK(max_error_vs_reference(fft.fft_2d_r2c(), 12, 10) < 1e-9);
+        fft.initialize(make_input(9, 15), "estimate", 15);
+        CHECK(max_error_vs_reference(fft.fft_2d_r2c(), 9, 15) < 1e-9);
+        fft.initialize(make_input(4, 6), "estimate", 6);
+        fft.initialize(make_input(16, 22), "estimate", 22);
+        CHECK(max_error_vs_reference(fft.fft_2d_r2c(), 16, 22) < 1e-9);
+        CHECK(fft.get_measurement("total") >= 0.0);
+    }
+    // an explicit device (the current one): same result, the current device stays
+    {
+        int current = -1, after = -1;
+        HPXFFT_CUDA_CHECK(cudaGetDevice(&current));
+        loop_gpu fft;
+        fft.initialize(make_input(8, 14), "estimate", 14, current);
+        CHECK(max_error_vs_reference(fft.fft_2d_r2c(), 8, 14) < 1e-9);
+        HPXFFT_CUDA_CHECK(cudaGetDevice(&after));
+        CHECK(after == current);
+    }
+    // write_plans_to_file: the plans of the mode they were made in
+    {
+        const std::string path = std::filesystem::temp_directory_path().string() + "/hpxfft_test_plans_"
+            + std::to_string(::getpid()) + ".txt";
+        std::filesystem::remove(path);
+        for (const bool fused : { true, false })
+        {
+            loop_gpu fft;
+            fft.set_fused_plan(fused);
+            fft.initialize(make_input(8, 10), "estimate", 10);
+            fft.write_plans_to_file(path);
+        }
+        std::ifstream file(path);
+        const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        INFO("plans: " << text);
+        CHECK(text.find("cuFFT fused 2D plan") != std::string::npos);
+        CHECK(text.find("D2Z rank 2 plan: 8 x 10") != std::string::npos);
+        CHECK(text.find("cuFFT r2c plan of the rows") != std::string::npos);
+        CHECK(text.find("cuFFT c2c plan of the columns") != std::string::npos);
+        CHECK(text.find("not planned") == std::string::npos);
+        std::filesystem::remove(path);
+        loop_gpu fft;
+        CHECK_THROWS_AS(fft.write_plans_to_file("/nonexistent_hpxfft_dir/plans.txt"), std::runtime_error);
     }
     // the transform is in place: a second fft_2d_r2c_device needs a new upload (which copies the input again)
     {

@@ -77,10 +77,11 @@ struct r2c_many : plan_base
     void execute(double *in, cufftDoubleComplex *out);
 };
 
-// One multi-dimensional (rank 2 or 3) real-to-complex (double) transform of an n0 x n1 (x n2) array, in place on the
+// One multi-dimensional (rank 1, 2 or 3) real-to-complex (double) transform of an n0 x n1 (x n2) array, in place on the
 // padded layout (the last dimension holds 2 * (n / 2 + 1) doubles, like the arrays of the loops): cuFFT's own 2D / 3D
 // plan (as cufftPlan2d / cufftPlan3d), which fuses the passes and is faster on one GPU than the separate row and column
-// plans.
+// plans. Rank 1 is a single 1D transform. Out of place (out != in) the layout is cuFFT's default one: the input is the
+// dense array without padding, the output the dense n0 x n1 x (n / 2 + 1) complex array.
 struct r2c_nd : plan_base
 {
     void plan(int rank, const int *dims, cudaStream_t stream);
