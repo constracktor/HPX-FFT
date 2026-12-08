@@ -1,4 +1,5 @@
 #include "../../core/include/hpxfft/3D/shared/loop_gpu.hpp"
+#include "../../core/include/hpxfft/util/cuda_check.hpp"
 #include "../common/reference_dft.hpp"
 #include "common_gpu.hpp"
 #include <algorithm>
@@ -79,6 +80,23 @@ int entrypoint(int, char **)
         CHECK_THROWS_AS(fft.fft_3d_r2c(), std::logic_error);
         CHECK_THROWS_AS(fft.initialize(vector_3d(2, 2, 7, 0.0), "estimate", 4), std::invalid_argument);
         CHECK_THROWS_AS(fft.initialize(vector_3d(2, 2, 8, 0.0), "estimate", 8), std::invalid_argument);
+    }
+    // an object on another device leaves the current device of the worker thread alone (a later object with device
+    // -1 would take it over otherwise); needs at least two devices
+    if (int ndev = 0; cudaGetDeviceCount(&ndev) == cudaSuccess && ndev > 1)
+    {
+        int before = -1, current = -1;
+        HPXFFT_CUDA_CHECK(cudaGetDevice(&before));
+        loop_gpu fft;
+        fft.initialize(vector_3d(2, 3, 6, 1.0), "estimate", 4, (before + 1) % ndev);
+        HPXFFT_CUDA_CHECK(cudaGetDevice(&current));
+        CHECK(current == before);
+        // a constant input of ones: all of it in the zero frequency
+        const vector_3d out = fft.fft_3d_r2c();
+        CHECK(std::abs(out(0, 0, 0) - 24.0) < 1e-12);
+        CHECK(std::abs(out(1, 2, 2)) < 1e-12);
+        HPXFFT_CUDA_CHECK(cudaGetDevice(&current));
+        CHECK(current == before);
     }
     return hpx::finalize();
 }

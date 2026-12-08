@@ -29,7 +29,9 @@ void hpxfft::fft3D::shared::loop_gpu::initialize(
     {
         HPXFFT_CUDA_CHECK(cudaGetDevice(&device_));
     }
-    HPXFFT_CUDA_CHECK(cudaSetDevice(device_));
+    // the device is current only while this object works (no HPX suspension in between): the worker thread keeps the
+    // device it had for other objects
+    const hpxfft::util::device_guard guard(device_);
     // the GPU resources of a previous initialize first
     fft_nd_ = hpxfft::util::cufft_adapter::r2c_nd();
     fft_z_ = hpxfft::util::cufft_adapter::r2c_many();
@@ -107,38 +109,43 @@ void hpxfft::fft3D::shared::loop_gpu::initialize(
 hpxfft::fft3D::shared::loop_gpu::vector_3d hpxfft::fft3D::shared::loop_gpu::fft_3d_r2c()
 {
     hpxfft::util::begin_transform(ready_, "fft_3d_r2c of the 3D shared GPU loop");
-    HPXFFT_CUDA_CHECK(cudaSetDevice(device_));
-    cudaStream_t s = stream_.get();
-    auto *z_values = reinterpret_cast<cufftDoubleComplex *>(d_values_.data());
-    ev_start_.record(s);
-    HPXFFT_CUDA_CHECK(cudaMemcpyAsync(
-        d_values_.data(), host_values_.data(), host_values_.size() * sizeof(real), cudaMemcpyHostToDevice, s));
-    ev_h2d_.record(s);
-    if (fused_)
+    hpx::future<void> done;
     {
-        fft_nd_.execute(d_values_.data(), z_values);
-        ev_z_.record(s);
-        ev_y_.record(s);
-        ev_x_.record(s);
-    }
-    else
-    {
-        fft_z_.execute(d_values_.data(), z_values);
-        ev_z_.record(s);
-        // one execution of the y plan per x plane of dim_c_y_ * dim_c_z_ complex values
-        for (std::size_t x = 0; x < dim_c_x_; ++x)
+        // the device only while the work is enqueued: the wait below may resume on another worker thread
+        const hpxfft::util::device_guard guard(device_);
+        cudaStream_t s = stream_.get();
+        auto *z_values = reinterpret_cast<cufftDoubleComplex *>(d_values_.data());
+        ev_start_.record(s);
+        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(
+            d_values_.data(), host_values_.data(), host_values_.size() * sizeof(real), cudaMemcpyHostToDevice, s));
+        ev_h2d_.record(s);
+        if (fused_)
         {
-            cufftDoubleComplex *plane = z_values + x * dim_c_y_ * dim_c_z_;
-            fft_y_.execute(plane, plane);
+            fft_nd_.execute(d_values_.data(), z_values);
+            ev_z_.record(s);
+            ev_y_.record(s);
+            ev_x_.record(s);
         }
-        ev_y_.record(s);
-        fft_x_.execute(z_values, z_values);
-        ev_x_.record(s);
+        else
+        {
+            fft_z_.execute(d_values_.data(), z_values);
+            ev_z_.record(s);
+            // one execution of the y plan per x plane of dim_c_y_ * dim_c_z_ complex values
+            for (std::size_t x = 0; x < dim_c_x_; ++x)
+            {
+                cufftDoubleComplex *plane = z_values + x * dim_c_y_ * dim_c_z_;
+                fft_y_.execute(plane, plane);
+            }
+            ev_y_.record(s);
+            fft_x_.execute(z_values, z_values);
+            ev_x_.record(s);
+        }
+        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(
+            host_values_.data(), d_values_.data(), host_values_.size() * sizeof(real), cudaMemcpyDeviceToHost, s));
+        ev_d2h_.record(s);
+        done = hpx::cuda::experimental::detail::get_future_with_event(s, device_);
     }
-    HPXFFT_CUDA_CHECK(cudaMemcpyAsync(
-        host_values_.data(), d_values_.data(), host_values_.size() * sizeof(real), cudaMemcpyDeviceToHost, s));
-    ev_d2h_.record(s);
-    hpx::cuda::experimental::detail::get_future_with_event(s, device_).get();
+    done.get();
     using ev = hpxfft::util::cuda_event;
     measurements_["h2d"] = ev::elapsed(ev_start_, ev_h2d_);
     measurements_["first_fftw"] = ev::elapsed(ev_h2d_, ev_z_);

@@ -6,14 +6,6 @@
 #include <hpx/async_cuda/cuda_future.hpp>
 #include <stdexcept>
 
-void hpxfft::fft2D::shared::loop_gpu::set_device() const
-{
-    if (device_ >= 0)
-    {
-        HPXFFT_CUDA_CHECK(cudaSetDevice(device_));
-    }
-}
-
 // initialization
 void hpxfft::fft2D::shared::loop_gpu::initialize(
     vector_2d values_vec, const std::string /*PLAN_FLAG*/, const std::size_t ny, const int device)
@@ -35,7 +27,9 @@ void hpxfft::fft2D::shared::loop_gpu::initialize(
     {
         HPXFFT_CUDA_CHECK(cudaGetDevice(&device_));
     }
-    set_device();
+    // the device is current only while this object works (no HPX suspension in between): the worker thread keeps the
+    // device it had for other objects
+    const hpxfft::util::device_guard guard(device_);
     // the GPU resources of a previous initialize go first (plans before the stream they ran on)
     fft_nd_ = hpxfft::util::cufft_adapter::r2c_nd();
     fft_r2c_ = hpxfft::util::cufft_adapter::r2c_many();
@@ -106,7 +100,7 @@ hpx::future<void> hpxfft::fft2D::shared::loop_gpu::upload()
     {
         throw std::logic_error("upload of the 2D shared GPU loop needs a preceding initialize");
     }
-    set_device();
+    const hpxfft::util::device_guard guard(device_);
     ev_start_.record(stream_.get());
     HPXFFT_CUDA_CHECK(cudaMemcpyAsync(
         device_values_.data(),
@@ -125,7 +119,7 @@ hpx::future<void> hpxfft::fft2D::shared::loop_gpu::fft_2d_r2c_device()
     {
         throw std::logic_error("fft_2d_r2c_device of the 2D shared GPU loop needs a preceding upload");
     }
-    set_device();
+    const hpxfft::util::device_guard guard(device_);
     auto *d_real = device_values_.data();
     auto *d_complex = reinterpret_cast<cufftDoubleComplex *>(device_values_.data());
     if (fused_)
@@ -150,7 +144,7 @@ hpx::future<hpxfft::fft2D::shared::loop_gpu::vector_2d> hpxfft::fft2D::shared::l
     {
         throw std::logic_error("download of the 2D shared GPU loop needs a preceding fft_2d_r2c_device");
     }
-    set_device();
+    const hpxfft::util::device_guard guard(device_);
     // the transform is over: the result is moved out of the object
     ready_ = false;
     uploaded_ = false;

@@ -1,4 +1,5 @@
 #include "../../core/include/hpxfft/2D/shared/loop_gpu.hpp"
+#include "../../core/include/hpxfft/util/cuda_check.hpp"
 #include "../common/reference_dft.hpp"
 #include "common_gpu.hpp"
 #include <algorithm>
@@ -120,6 +121,20 @@ int entrypoint(int, char **)
         CHECK_THROWS_AS(fft.fft_2d_r2c(), std::logic_error);
         // an odd row length cannot be addressed in whole complex values
         CHECK_THROWS_AS(fft.initialize(vector_2d(4, 7, 0.0), "estimate", 4), std::invalid_argument);
+    }
+    // an object on another device leaves the current device of the worker thread alone (a later object with device
+    // -1 would take it over otherwise); needs at least two devices
+    if (int ndev = 0; cudaGetDeviceCount(&ndev) == cudaSuccess && ndev > 1)
+    {
+        int before = -1, current = -1;
+        HPXFFT_CUDA_CHECK(cudaGetDevice(&before));
+        loop_gpu fft;
+        fft.initialize(make_input(8, 10), "estimate", 10, (before + 1) % ndev);
+        HPXFFT_CUDA_CHECK(cudaGetDevice(&current));
+        CHECK(current == before);
+        CHECK(max_error_vs_reference(fft.fft_2d_r2c(), 8, 10) < 1e-9);
+        HPXFFT_CUDA_CHECK(cudaGetDevice(&current));
+        CHECK(current == before);
     }
     return hpx::finalize();
 }

@@ -53,10 +53,6 @@ struct loop_gpu
     void write_plans_to_file(std::string file_path);
 
   private:
-    // sets the device current for the calling thread
-    void set_device() const;
-
-  private:
     std::size_t dim_r_y_ = 0, dim_c_y_ = 0, dim_c_x_ = 0;
     int device_ = -1;
     // order matters: the stream outlives the buffers and plans that were enqueued on it

@@ -38,7 +38,9 @@ inline const char *cufft_result_name(const cufftResult r)
     throw std::runtime_error(std::string(file) + ":" + std::to_string(line) + ": " + what);
 }
 
-// Saves the current CUDA device, makes `device` current and restores the saved one on destruction.
+// Saves the current CUDA device, makes `device` current and restores the saved one on destruction. The current device
+// belongs to the OS thread: only for code that does not suspend its HPX thread (no waiting on futures, barriers,
+// collectives), which could resume on another worker thread.
 struct device_guard
 {
     explicit device_guard(const int device) :
