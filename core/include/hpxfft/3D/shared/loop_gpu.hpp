@@ -11,6 +11,7 @@
 #include "../../util/vector_3d.hpp"  // for hpxfft::util::vector_3d
 #include <hpx/future.hpp>
 #include <map>
+#include <stdexcept>
 #include <string>
 
 namespace hpxfft::fft3D::shared
@@ -26,8 +27,17 @@ struct loop_gpu
     loop_gpu() = default;
 
     // true (default): one fused cuFFT 3D plan (first_fftw is the whole transform, second_fftw and third_fftw are 0);
-    // false: separate batched plans of z, y and x. Call it before initialize.
-    void set_fused_plan(bool fused) { fused_ = fused; }
+    // false: separate batched plans of z, y and x. It applies from the next initialize on; changing it between
+    // initialize and the end of the transform throws std::logic_error (the plans of that transform are made).
+    void set_fused_plan(bool fused)
+    {
+        if (fused != fused_ && ready_)
+        {
+            throw std::logic_error("set_fused_plan of the 3D shared GPU loop: the plans of the pending transform are "
+                                   "already made (call it before initialize)");
+        }
+        fused_ = fused;
+    }
 
     // nz: number of real values per row; 0 derives it from the row length as 2 * (n_z / 2 - 1).
     // device: CUDA device (-1: the current one). PLAN_FLAG is accepted for parity with the CPU classes.
@@ -56,6 +66,8 @@ struct loop_gpu
     std::map<std::string, real> measurements_;
     hpxfft::util::cuda_polling polling_;
     bool fused_ = true;
+    // the mode of the plans the last initialize made (fused_ may change after the transform)
+    bool fused_planned_ = true;
     bool ready_ = false;
 };
 }  // namespace hpxfft::fft3D::shared

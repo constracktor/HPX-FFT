@@ -55,7 +55,8 @@ void hpxfft::fft3D::shared::loop_gpu::initialize(
     using hpxfft::util::cufft_adapter::plan_int;
     constexpr const char *what = "the 3D shared GPU loop";
     const std::size_t nx = dim_c_x_, ny = dim_c_y_, dcz = dim_c_z_;
-    if (fused_)
+    fused_planned_ = fused_;
+    if (fused_planned_)
     {
         const int dims[3] = { plan_int(nx, what), plan_int(ny, what), plan_int(dim_r_z_, what) };
         fft_nd_.plan(3, dims, stream_.get());
@@ -102,7 +103,7 @@ void hpxfft::fft3D::shared::loop_gpu::initialize(
     HPXFFT_CUDA_CHECK(cudaStreamSynchronize(stream_.get()));
     measurements_["plan"] = t.elapsed();
     measurements_["plan_flops"] =
-        fused_ ? fft_nd_.flops() : fft_z_.flops() + dim_c_x_ * fft_y_.flops() + fft_x_.flops();
+        fused_planned_ ? fft_nd_.flops() : fft_z_.flops() + dim_c_x_ * fft_y_.flops() + fft_x_.flops();
     ready_ = true;
 }
 
@@ -119,7 +120,7 @@ hpxfft::fft3D::shared::loop_gpu::vector_3d hpxfft::fft3D::shared::loop_gpu::fft_
         HPXFFT_CUDA_CHECK(cudaMemcpyAsync(
             d_values_.data(), host_values_.data(), host_values_.size() * sizeof(real), cudaMemcpyHostToDevice, s));
         ev_h2d_.record(s);
-        if (fused_)
+        if (fused_planned_)
         {
             fft_nd_.execute(d_values_.data(), z_values);
             ev_z_.record(s);
@@ -168,7 +169,7 @@ void hpxfft::fft3D::shared::loop_gpu::write_plans_to_file(std::string file_path)
     {
         throw std::runtime_error("Failed to open file: " + file_path);
     }
-    if (fused_)
+    if (fused_planned_)
     {
         fprintf(file, "cuFFT fused 3D plan:\n");
         fft_nd_.print_plan(file);

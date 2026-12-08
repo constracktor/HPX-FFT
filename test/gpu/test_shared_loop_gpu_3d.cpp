@@ -4,10 +4,14 @@
 #include "common_gpu.hpp"
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <hpx/hpx_init.hpp>
+#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unistd.h>
 
 using hpxfft::fft3D::shared::loop_gpu;
 using vector_3d = hpxfft::util::vector_3d<double>;
@@ -101,6 +105,41 @@ int entrypoint(int, char **)
         CHECK(std::abs(out(1, 2, 2)) < 1e-12);
         HPXFFT_CUDA_CHECK(cudaGetDevice(&current));
         CHECK(current == before);
+    }
+    // the plan mode cannot change between initialize and the end of the transform; afterwards it applies from the
+    // next initialize on
+    {
+        loop_gpu fft;
+        fft.initialize(vector_3d(2, 3, 6, 1.0), "estimate", 4);
+        CHECK_THROWS_AS(fft.set_fused_plan(false), std::logic_error);
+        CHECK_NOTHROW(fft.set_fused_plan(true));
+        // a constant input of ones: all of it in the zero frequency
+        vector_3d out = fft.fft_3d_r2c();
+        CHECK(std::abs(out(0, 0, 0) - 24.0) < 1e-12);
+        CHECK(std::abs(out(1, 2, 2)) < 1e-12);
+        CHECK_NOTHROW(fft.set_fused_plan(false));
+        fft.initialize(vector_3d(2, 3, 6, 1.0), "estimate", 4);
+        out = fft.fft_3d_r2c();
+        CHECK(std::abs(out(0, 0, 0) - 24.0) < 1e-12);
+        CHECK(std::abs(out(1, 2, 2)) < 1e-12);
+        CHECK(fft.get_measurement("second_fftw") >= 0.0);
+    }
+    // write_plans_to_file describes the plans that were made, not the mode set after the transform
+    {
+        const std::string path = std::filesystem::temp_directory_path().string() + "/hpxfft_test_plans_3d_"
+            + std::to_string(::getpid()) + ".txt";
+        std::filesystem::remove(path);
+        loop_gpu fft;
+        fft.initialize(vector_3d(2, 3, 6, 1.0), "estimate", 4);
+        fft.fft_3d_r2c();
+        fft.set_fused_plan(false);
+        fft.write_plans_to_file(path);
+        std::ifstream file(path);
+        const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        INFO("plans: " << text);
+        CHECK(text.find("cuFFT fused 3D plan") != std::string::npos);
+        CHECK(text.find("not planned") == std::string::npos);
+        std::filesystem::remove(path);
     }
     entrypoint_completed = true;
     return hpx::finalize();
