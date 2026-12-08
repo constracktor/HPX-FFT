@@ -3,6 +3,7 @@
 #include "../../../include/hpxfft/util/real_length.hpp"
 #include "../../../include/hpxfft/util/strided_columns.hpp"
 #include "../../../include/hpxfft/util/transform_guard.hpp"
+#include <algorithm>
 #include <hpx/async_cuda/cuda_future.hpp>
 #include <stdexcept>
 
@@ -49,10 +50,13 @@ void hpxfft::fft2D::shared::loop_gpu::initialize(
     }
     // plans
     hpx::chrono::high_resolution_timer t;
+    // every value checked to fit the int of the plan API
+    using hpxfft::util::cufft_adapter::plan_int;
+    constexpr const char *what = "the 2D shared GPU loop";
     if (fused_)
     {
         // one 2D plan of the whole transform: nx x ny real values, in place on the padded rows
-        const int dims[2] = { static_cast<int>(dim_c_x_), static_cast<int>(dim_r_y_) };
+        const int dims[2] = { plan_int(dim_c_x_, what), plan_int(dim_r_y_, what) };
         fft_nd_.plan(2, dims, stream_.get());
         if (fft_nd_.work_size() > 0)
         {
@@ -63,17 +67,17 @@ void hpxfft::fft2D::shared::loop_gpu::initialize(
     else
     {
         // r2c in y-direction on the padded rows (in place): 2 * dim_c_y doubles apart, dim_c_y complex values apart
-        fft_r2c_.plan(static_cast<int>(dim_r_y_),
-                      static_cast<int>(dim_c_x_),
+        fft_r2c_.plan(plan_int(dim_r_y_, what),
+                      plan_int(dim_c_x_, what),
                       1,
-                      static_cast<int>(2 * dim_c_y_),
+                      plan_int(2 * dim_c_y_, what),
                       1,
-                      static_cast<int>(dim_c_y_),
+                      plan_int(dim_c_y_, what),
                       stream_.get());
         // c2c in x-direction: the columns, dim_c_y_ complex values apart, adjacent columns adjacent in memory
-        fft_c2c_.plan(static_cast<int>(dim_c_x_),
-                      static_cast<int>(dim_c_y_),
-                      static_cast<int>(dim_c_y_),
+        fft_c2c_.plan(plan_int(dim_c_x_, what),
+                      plan_int(dim_c_y_, what),
+                      plan_int(dim_c_y_, what),
                       1,
                       hpxfft::util::cufft_adapter::direction::forward,
                       stream_.get());

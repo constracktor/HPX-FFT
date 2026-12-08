@@ -1,6 +1,10 @@
 #include "../../include/hpxfft/util/adapter_cufft.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace hpxfft::util::cufft_adapter
@@ -59,26 +63,17 @@ void r2c_many::plan(const int n,
                     cudaStream_t stream)
 {
     destroy();
-    int dims[1] = { n };
-    int inembed[1] = { n }, onembed[1] = { n / 2 + 1 };
-    // the embedding of a strided batch: cuFFT only needs it to be at least as large as the access pattern
-    if (istride > 1)
-    {
-        inembed[0] = n * istride;
-    }
-    if (ostride > 1)
-    {
-        onembed[0] = (n / 2 + 1) * ostride;
-    }
+    // the embedding of a strided batch: cuFFT only needs it to be at least as large as the access pattern (in
+    // long long: the product of a length and a stride may exceed INT_MAX)
+    long long ldims[1] = { n };
+    long long linembed[1] = { istride > 1 ? static_cast<long long>(n) * istride : n };
+    long long lonembed[1] = { ostride > 1 ? static_cast<long long>(n / 2 + 1) * ostride : n / 2 + 1 };
     HPXFFT_CUFFT_CHECK(cufftCreate(&handle_));
     planned_ = true;
     HPXFFT_CUFFT_CHECK(cufftSetAutoAllocation(handle_, 0));
     std::size_t work = 0;
-    long long ldims[1] = { n };
-    long long linembed[1] = { inembed[0] }, lonembed[1] = { onembed[0] };
     HPXFFT_CUFFT_CHECK(cufftMakePlanMany64(
         handle_, 1, ldims, linembed, istride, idist, lonembed, ostride, odist, CUFFT_D2Z, howmany, &work));
-    (void) dims;
     work_size_ = work;
     stream_ = stream;
     HPXFFT_CUFFT_CHECK(cufftSetStream(handle_, stream));
@@ -102,6 +97,10 @@ void r2c_many::execute(double *in, cufftDoubleComplex *out)
 
 void r2c_nd::plan(const int rank, const int *dims, cudaStream_t stream)
 {
+    if (rank < 1 || rank > 3)
+    {
+        throw std::invalid_argument("cuFFT r2c_nd plan: rank " + std::to_string(rank) + " is not 1, 2 or 3");
+    }
     destroy();
     HPXFFT_CUFFT_CHECK(cufftCreate(&handle_));
     planned_ = true;

@@ -5,6 +5,7 @@
 #include "common_gpu.hpp"
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 namespace cufft = hpxfft::util::cufft_adapter;
@@ -143,4 +144,23 @@ TEST_CASE("cufft plans are movable and report errors", "[gpu][adapter]")
     // an invalid size is reported as an exception, not ignored
     cufft::c2c_many c;
     CHECK_THROWS_AS(c.plan(-1, 4, 1, 8, cufft::direction::forward, nullptr), std::runtime_error);
+    // a rank other than 1, 2 or 3 is rejected before cuFFT sees it
+    const int dims[4] = { 4, 4, 4, 4 };
+    cufft::r2c_nd nd;
+    CHECK_THROWS_AS(nd.plan(0, dims, nullptr), std::invalid_argument);
+    CHECK_THROWS_AS(nd.plan(4, dims, nullptr), std::invalid_argument);
+    CHECK_FALSE(nd.planned());
+    nd.plan(3, dims, nullptr);
+    CHECK(nd.planned());
+}
+
+TEST_CASE("cufft strided r2c plan whose embedding exceeds INT_MAX", "[gpu][adapter]")
+{
+    HPXFFT_REQUIRE_CUDA_DEVICE();
+    // n * istride = 2^32 and (n / 2 + 1) * ostride > 2^31: the embedding needs more than an int (planned only, no
+    // data)
+    const int n = 1 << 16;
+    cufft::r2c_many plan;
+    CHECK_NOTHROW(plan.plan(n, 1, n, 1, n, 1, nullptr));
+    CHECK(plan.planned());
 }
