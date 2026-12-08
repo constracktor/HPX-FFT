@@ -282,27 +282,20 @@ class device_exchange
                 hpx::collectives::root_site_arg(0),
                 hpx::collectives::pairwise_threshold_arg(0))
                 .get();
-        set_device();
         std::vector<hpx::future<void>> unpacked;
         unpacked.reserve(num_localities);
-        std::size_t src = 0;
         try
         {
-            for (; src < num_localities; ++src)
+            // like the rows of the p2p exchange: a row on another device is copied over first, every row stays alive
+            // until its unpacking is done
+            for (std::size_t src = 0; src < num_localities; ++src)
             {
-                cudaStream_t s = recv_streams[src].get();
-                unpack(src, as_double2(received[src]), s);
-                unpacked.push_back(stream_future(s));
+                unpacked.push_back(handle_received(src, std::move(received[src]), unpack));
             }
         }
         catch (...)
         {
-            // the unpack kernels already enqueued read the received rows: they must be done before the rows are freed
             hpx::wait_all_nothrow(unpacked);
-            if (src < num_localities)
-            {
-                cudaStreamSynchronize(recv_streams[src].get());
-            }
             throw;
         }
         hpx::wait_all_nothrow(unpacked);

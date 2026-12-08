@@ -340,3 +340,19 @@ add_gpu_all_devices_test(
   --nz=13
   --run=p2p
   --sync=1)
+# all_to_all: rows HPX received on another device are copied over first
+add_gpu_all_devices_test(
+  gpu_dist_2d_L3_12x14_all_to_all_alldev
+  test_distributed_gpu_2d
+  3
+  --nx=12
+  --ny=14
+  --run=all_to_all)
+add_gpu_all_devices_test(
+  gpu_dist_3d_slab_L3_12x13x10_all_to_all_alldev
+  test_distributed_gpu_3d
+  3
+  --nx=12
+  --ny=13
+  --nz=10
+  --run=all_to_all)
