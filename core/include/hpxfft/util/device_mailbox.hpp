@@ -12,10 +12,60 @@
 #include <hpx/modules/thrust.hpp>
 #include <hpx/thrust/allocator.hpp>
 #include <string>
+#include <thrust/detail/allocator/value_initialize_range.h>
+#include <thrust/device_vector.h>
+#include <thrust/system/cuda/execution_policy.h>
+#include <type_traits>
 
 namespace hpxfft::util::mailbox
 {
-using row_t = hpx::thrust::device_vector<double>;
+// Rows are written completely by the pack before they are read (and HPX's receive overwrites them): their elements need
+// no initialization. hpx::thrust::device_vector value-initializes in resize, a fill kernel plus a synchronization per
+// row. thrust::no_init (CCCL >= 3.1) is not available with CUDA 12.8, so the allocator below skips the construction:
+// with a construct(T *) member, Thrust value-initializes through for_each_n on the allocator's system, which the
+// overload for row_policy turns into nothing. Every other algorithm on row_policy runs on the CUDA backend like
+// thrust::cuda::tag (default stream, synchronous).
+struct row_policy : thrust::cuda_cub::execution_policy<row_policy>
+{
+};
+
+// found by argument-dependent lookup from thrust::for_each_n; more specialized than the CUDA backend's for_each_n
+template <class Allocator, class Pointer, class Size>
+__host__ __device__ Pointer for_each_n(row_policy &,
+                                       Pointer first,
+                                       Size n,
+                                       thrust::detail::allocator_traits_detail::construct1_via_allocator<Allocator>)
+{
+    return first + n;
+}
+
+// pooled device memory (hpx::thrust::pooled_allocator) without element initialization
+template <class T>
+struct row_allocator : hpx::thrust::pooled_allocator<T>
+{
+    static_assert(std::is_trivially_default_constructible_v<T> && std::is_trivially_destructible_v<T>,
+                  "row elements are left uninitialized");
+    using system_type = row_policy;
+
+    template <class U>
+    struct rebind
+    {
+        using other = row_allocator<U>;
+    };
+
+    row_allocator() = default;
+
+    template <class U>
+    __host__ __device__ row_allocator(const row_allocator<U> &other)
+      : hpx::thrust::pooled_allocator<T>(other)
+    {
+    }
+
+    // no initialization (see above)
+    __host__ __device__ void construct(T *) {}
+};
+
+using row_t = thrust::device_vector<double, row_allocator<double>>;
 
 // the row of source site `source` for phase `phase` of the exchange `name`, as a future
 hpx::future<row_t> receive(const std::string &name, std::size_t phase, std::size_t source);

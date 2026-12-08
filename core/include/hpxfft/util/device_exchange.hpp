@@ -25,8 +25,9 @@
 
 namespace hpxfft::util
 {
-// Rows of the exchange: interleaved (re, im) doubles in pooled device memory; HPX sends them as device chunks.
-using comm_row_t = hpx::thrust::device_vector<double>;
+// Rows of the exchange: interleaved (re, im) doubles in pooled device memory, not initialized; HPX sends them as device
+// chunks.
+using comm_row_t = mailbox::row_t;
 
 inline const double2 *as_double2(const comm_row_t &row)
 {
@@ -38,13 +39,11 @@ inline double2 *as_double2(comm_row_t &row)
     return reinterpret_cast<double2 *>(thrust::raw_pointer_cast(row.data()));
 }
 
-// A row of `count` complex values. Thrust fills a new vector on the default stream of this thread; our streams do not
-// synchronize with it, so wait for it here before another stream writes the row.
+// A row of `count` complex values, uninitialized (no device work): the pack must write all of it.
 inline comm_row_t make_row(const std::size_t count)
 {
     comm_row_t row;
     row.resize(2 * count);
-    HPXFFT_CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
     return row;
 }
 
