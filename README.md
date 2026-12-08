@@ -212,7 +212,7 @@ machines or FFTW builds apart: it is only valid for the build and machine type i
 
 The reference executables in `examples/fftw/build` are `fftw_omp_*`, `fftw_threads_*` (shared) and
 `fftw_mpi_omp_*`, `fftw_mpi_threads_*` (distributed), each for `2d` and `3d`, plus `p3dfft_mpi_omp` (P3DFFT++, 3D)
-and `heffte_mpi_3d` (heFFT, 3D).
+and `heffte_mpi_2d`, `heffte_mpi_3d` (heFFT).
 The `threads` variants take the same arguments as the `omp` variants.
 
 Shared examples:
@@ -243,15 +243,19 @@ or with P3DFFT++ (`ndim` is the dimension of the process grid, 1 or 2)
 //              nodes ranks    prog       threads N_X N_Y N_Z  ndim header
 srun --mpi=pmix -N 2  -n 4 p3dfft_mpi_omp    4    512 512 512   2     1
 ```
-or with heFFT (FFTW backend, `ndim` is optional: 1 slab, 2 pencil (default))
+or with heFFT (FFTW backend; in 3D `ndim` is optional: 1 slab, 2 pencil (default); 2D always uses slabs)
 ```
+//              nodes ranks    prog       threads  N_X   N_Y        plan  header
+srun --mpi=pmix -N 2  -n 96 heffte_mpi_2d    1    16384 16384    estimate  1
 //              nodes ranks    prog       threads N_X N_Y N_Z    plan  header ndim
 srun --mpi=pmix -N 2  -n 96 heffte_mpi_3d    1    512 512 512 estimate  1     2
 ```
+heFFT has no separate 2D class (`fft2d_r2c` is `fft3d_r2c` on a box with one dimension of size 1), so the 2D example
+uses `fft2d_r2c` with the input split over X like `fftw_mpi_omp_2d`.
 heFFT is not multithreaded on the CPU: packing, unpacking and the MPI reshapes run on one thread per rank, only the
 1D FFTs of FFTW use `threads` OpenMP threads. Run it with one rank per core and `threads = 1` (48 ranks per buran
 node). heFFT plans FFTW with `FFTW_ESTIMATE` only, so other `plan` values print a note and run with `estimate`; no
-wisdom is used. The runtimes go to `runtimes/runtimes_heffte_mpi_3d.txt`.
+wisdom is used. The runtimes go to `runtimes/runtimes_heffte_mpi_2d.txt` and `runtimes/runtimes_heffte_mpi_3d.txt`.
 
 
 ## How to Run Benchmarks (wip)
