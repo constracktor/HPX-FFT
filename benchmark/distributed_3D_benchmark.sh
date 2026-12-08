@@ -23,6 +23,12 @@ FFTW_EXECUTABLES=(
 )
 FFTW_PENCIL_EXE="$EXAMPLES_DIR/fftw/build/p3dfft_mpi_omp"
 
+# heFFT reference (built when heFFT is found): one MPI rank per core, heFFT is not threaded
+HEFFTE_EXECUTABLES=(
+    "$EXAMPLES_DIR/fftw/build/heffte_mpi_3d"
+)
+HEFFTE_RANKS_PER_NODE=${HEFFTE_RANKS_PER_NODE:-48}
+
 # Get current hostname
 HOSTNAME=$(hostname -s)
 if [[ "$HOSTNAME" == "rostam1" ]]; then
@@ -101,6 +107,16 @@ for EXE in "${FFTW_EXECUTABLES[@]}"; do
     $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $THREADS $LOOP $PARTITION
 done
 
+# Loop over heFFT executables (skipped when heFFT was not built)
+RUN_SCRIPT="$SCRIPT_DIR/run_heffte_strong_distributed.sh"
+for EXE in "${HEFFTE_EXECUTABLES[@]}"; do
+  [[ -x "$EXE" ]] || { echo "Skipping $EXE (not built)"; continue; }
+  echo "Running executable: $EXE"
+
+  $RUN_SCRIPT \
+    $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $HEFFTE_RANKS_PER_NODE $LOOP $PARTITION
+done
+
 # Strong Scaling Pencil Decomposition
 
 # Loop over HPX-FFT executables
@@ -147,4 +163,14 @@ for EXE in "${FFTW_EXECUTABLES[@]}"; do
 
   $RUN_SCRIPT \
     $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $THREADS $LOOP $PARTITION
+done
+
+# Loop over heFFT executables (skipped when heFFT was not built)
+RUN_SCRIPT="$SCRIPT_DIR/run_heffte_weak_distributed.sh"
+for EXE in "${HEFFTE_EXECUTABLES[@]}"; do
+  [[ -x "$EXE" ]] || { echo "Skipping $EXE (not built)"; continue; }
+  echo "Running executable: $EXE"
+
+  $RUN_SCRIPT \
+    $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $BASE_SIZE $HEFFTE_RANKS_PER_NODE $LOOP $PARTITION
 done

@@ -278,6 +278,10 @@ and write the runtimes to `<shared|distributed|message>_benchmark_on_<partition>
 
 Notes on the run scripts:
 
+- The distributed drivers also run the heFFT reference (`heffte_mpi_3d`, `heffte_mpi_2d`) when it was built, with one MPI
+  rank per core (`HEFFTE_RANKS_PER_NODE`, default 48) because heFFT is not threaded; `run_heffte_{strong,weak}_distributed.sh`
+  launch it. The 3D example runs as slab (`HEFFTE_NDIM=1`, default) or pencil (`HEFFTE_NDIM=2`). heFFT always plans with
+  `FFTW_ESTIMATE`, so the plan flag is recorded as `estimate`.
 - The FFTW and P3DFFT++ scripts pin the OpenMP threads (`OMP_PROC_BIND=close`, `OMP_PLACES=cores`) inside the CPUs that
   Slurm gives each task.
 - The HPX size runs pass `--hpx:ini=hpx.stacks.use_guard_pages=0`: every HPX thread stack with a guard page needs two
