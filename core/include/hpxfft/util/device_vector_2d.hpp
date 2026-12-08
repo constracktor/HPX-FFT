@@ -5,6 +5,7 @@
 #include "device_buffer.hpp"
 #include "vector_2d.hpp"
 #include <cstddef>
+#include <utility>
 
 namespace hpxfft::util
 {
@@ -22,6 +23,24 @@ class device_vector_2d
         n_row_(n_row),
         n_col_(n_col)
     { }
+
+    // a moved-from matrix is empty (0 x 0), like a moved-from device_buffer
+    device_vector_2d(device_vector_2d &&o) noexcept :
+        buffer_(std::move(o.buffer_)),
+        n_row_(std::exchange(o.n_row_, 0)),
+        n_col_(std::exchange(o.n_col_, 0))
+    { }
+
+    device_vector_2d &operator=(device_vector_2d &&o) noexcept
+    {
+        if (this != &o)
+        {
+            buffer_ = std::move(o.buffer_);
+            n_row_ = std::exchange(o.n_row_, 0);
+            n_col_ = std::exchange(o.n_col_, 0);
+        }
+        return *this;
+    }
 
     // device copy of a host matrix
     static device_vector_2d from_host(const vector_2d<T> &host, cudaStream_t stream)

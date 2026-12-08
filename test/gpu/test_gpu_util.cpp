@@ -1,10 +1,12 @@
 #include "../../core/include/hpxfft/util/cuda_check.hpp"
 #include "../../core/include/hpxfft/util/cuda_stream.hpp"
+#include "../../core/include/hpxfft/util/device_vector_2d.hpp"
 #include "common_gpu.hpp"
 #include <atomic>
 #include <chrono>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 TEST_CASE("stream_sync_guard waits for the queued work when an exception leaves its scope", "[gpu][util]")
 {
@@ -29,4 +31,35 @@ TEST_CASE("stream_sync_guard waits for the queued work when an exception leaves 
     { }
     CHECK(done.load());
     CHECK(cudaStreamQuery(stream.get()) == cudaSuccess);
+}
+
+TEST_CASE("a moved-from device_vector_2d is empty", "[gpu][util]")
+{
+    HPXFFT_REQUIRE_CUDA_DEVICE();
+    hpxfft::util::cuda_stream stream(true);
+    using matrix = hpxfft::util::device_vector_2d<double>;
+    matrix a(3, 4, stream.get());
+    const double *storage = a.data();
+    matrix b(std::move(a));
+    CHECK(b.n_row() == 3);
+    CHECK(b.n_col() == 4);
+    CHECK(b.data() == storage);
+    CHECK(a.n_row() == 0);
+    CHECK(a.n_col() == 0);
+    CHECK(a.size() == 0);
+    CHECK(a.data() == nullptr);
+    matrix c(2, 2, stream.get());
+    c = std::move(b);
+    CHECK(c.n_row() == 3);
+    CHECK(c.n_col() == 4);
+    CHECK(c.data() == storage);
+    CHECK(b.n_row() == 0);
+    CHECK(b.n_col() == 0);
+    CHECK(b.size() == 0);
+    CHECK(b.data() == nullptr);
+    // a moved-from matrix copies nothing to the host
+    hpxfft::util::vector_2d<double> host;
+    b.to_host(host, stream.get());
+    CHECK(host.size() == 0);
+    HPXFFT_CUDA_CHECK(cudaStreamSynchronize(stream.get()));
 }
