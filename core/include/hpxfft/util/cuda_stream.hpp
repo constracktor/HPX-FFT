@@ -56,6 +56,25 @@ class cuda_stream
     cudaStream_t stream_ = nullptr;
 };
 
+// Synchronizes a stream when it leaves its scope, also by an exception: declared after memory that work queued on the
+// stream uses (it is destroyed first), it keeps that memory alive until the work is done. Pooled memory (the rows of
+// the GPU exchange) is reused as soon as it is freed. Blocks the calling worker while work is pending.
+class stream_sync_guard
+{
+  public:
+    explicit stream_sync_guard(cudaStream_t stream) noexcept :
+        stream_(stream)
+    { }
+
+    stream_sync_guard(const stream_sync_guard &) = delete;
+    stream_sync_guard &operator=(const stream_sync_guard &) = delete;
+
+    ~stream_sync_guard() { cudaStreamSynchronize(stream_); }
+
+  private:
+    cudaStream_t stream_;
+};
+
 // Owning CUDA event (timing enabled) with the elapsed time between two events in seconds.
 class cuda_event
 {

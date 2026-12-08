@@ -266,6 +266,8 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
     // ---- exchange A: z blocks out, y blocks in. Block j: (x_local, y_local, z block j)
     {
         std::vector<comm_row_t> rows(q);
+        // the packing on s writes the rows: it must be done before they are freed (also by an exception)
+        const hpxfft::util::stream_sync_guard rows_written(s);
         for (std::size_t j = 0; j < q; ++j)
         {
             if (j != py || m.all_to_all)
@@ -295,6 +297,8 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
     // ---- exchange B: y blocks out, x blocks in. Block j: (x_local, z_local, y block j)
     {
         std::vector<comm_row_t> rows(q);
+        // the packing on s writes the rows: it must be done before they are freed (also by an exception)
+        const hpxfft::util::stream_sync_guard rows_written(s);
         for (std::size_t j = 0; j < q; ++j)
         {
             if (j != px || m.all_to_all)
@@ -336,6 +340,8 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
         // ---- exchange B back: x blocks out, y blocks in. Block j: (y_local, z_local, x block j)
         {
             std::vector<comm_row_t> rows(q);
+            // the packing on s writes the rows: it must be done before they are freed (also by an exception)
+            const hpxfft::util::stream_sync_guard rows_written(s);
             for (std::size_t j = 0; j < q; ++j)
             {
                 if (j != px || m.all_to_all)
@@ -360,6 +366,8 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
         // ---- exchange A back: y blocks out, z blocks in. Block j: (x_local, z_local, y block j)
         {
             std::vector<comm_row_t> rows(q);
+            // the packing on s writes the rows: it must be done before they are freed (also by an exception)
+            const hpxfft::util::stream_sync_guard rows_written(s);
             for (std::size_t j = 0; j < q; ++j)
             {
                 if (j != py || m.all_to_all)

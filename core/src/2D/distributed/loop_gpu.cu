@@ -228,6 +228,8 @@ hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop
     m.ev_r2c.record(s);
     // rows for the other localities: block j holds the y columns [y_offsets[j], y_offsets[j + 1]) of every local row
     std::vector<comm_row_t> rows(L);
+    // the packing on s writes the rows: it must be done before they are freed (also by an exception)
+    const hpxfft::util::stream_sync_guard rows_written(s);
     for (std::size_t j = 0; j < L; ++j)
     {
         const std::size_t count = m.y_offsets[j + 1] - m.y_offsets[j];
@@ -274,6 +276,8 @@ hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop
     {
         // blocks of x: block j holds the x columns [j * n_x_local, (j + 1) * n_x_local) of every row of this locality
         std::vector<comm_row_t> rows2(L);
+        // the packing on s writes the rows: it must be done before they are freed (also by an exception)
+        const hpxfft::util::stream_sync_guard rows2_written(s);
         for (std::size_t j = 0; j < L; ++j)
         {
             if (j != me || m.all_to_all)

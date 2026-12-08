@@ -17,6 +17,7 @@
 #include <hpx/modules/thrust.hpp>
 #include <hpx/thrust/allocator.hpp>
 #include <hpx/thrust/serialization/device_vector.hpp>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -166,22 +167,36 @@ class device_exchange
     {
         set_device();
         cudaStream_t s = recv_streams[src].get();
-        // HPX allocates the received row on a device of its choice: a row on another device is copied over (peer to
-        // peer) first
-        cudaPointerAttributes attr;
-        HPXFFT_CUDA_CHECK(cudaPointerGetAttributes(&attr, thrust::raw_pointer_cast(row.data())));
-        std::optional<device_buffer<double2>> local;
-        const double2 *block = as_double2(row);
-        if (attr.type == cudaMemoryTypeDevice && attr.device != device)
+        struct received
         {
-            local.emplace(row.size() / 2, s);
-            HPXFFT_CUDA_CHECK(
-                cudaMemcpyPeerAsync(local->data(), device, block, attr.device, row.size() * sizeof(double), s));
-            block = local->data();
+            comm_row_t row;
+            std::optional<device_buffer<double2>> local;
+        };
+        // owned outside the try block: on an exception the copy and kernels already queued on s may still use the
+        // row, which the pool reuses as soon as it is freed
+        auto kept = std::make_shared<received>(received{ std::move(row), std::nullopt });
+        try
+        {
+            // HPX allocates the received row on a device of its choice: a row on another device is copied over (peer
+            // to peer) first
+            cudaPointerAttributes attr;
+            HPXFFT_CUDA_CHECK(cudaPointerGetAttributes(&attr, thrust::raw_pointer_cast(kept->row.data())));
+            const double2 *block = as_double2(kept->row);
+            if (attr.type == cudaMemoryTypeDevice && attr.device != device)
+            {
+                kept->local.emplace(kept->row.size() / 2, s);
+                HPXFFT_CUDA_CHECK(cudaMemcpyPeerAsync(
+                    kept->local->data(), device, block, attr.device, kept->row.size() * sizeof(double), s));
+                block = kept->local->data();
+            }
+            unpack(src, block, s);
+            return stream_future(s).then([kept](hpx::future<void> &&done) { done.get(); });
         }
-        unpack(src, block, s);
-        return stream_future(s).then(
-            [row = std::move(row), local = std::move(local)](hpx::future<void> &&done) mutable { done.get(); });
+        catch (...)
+        {
+            cudaStreamSynchronize(s);
+            throw;
+        }
     }
 
     void exchange_p2p(
@@ -226,8 +241,13 @@ class device_exchange
         }
         catch (...)
         {
-            // the continuations of the posted receives use this object and `unpack`: they must have run before the
-            // exception leaves this frame
+            // the packing still writes the rows, which the caller frees during the unwinding; the continuations of
+            // the posted receives use this object and `unpack`: all of it must be done before the exception leaves
+            // this frame
+            if (pack_done.valid())
+            {
+                pack_done.wait();
+            }
             hpx::wait_all_nothrow(unpacked);
             hpx::wait_all_nothrow(sends);
             throw;

@@ -233,6 +233,8 @@ hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab
     // ---- pack the blocks of y: block j holds the y rows [y_offsets[j], y_offsets[j + 1]) of every local x plane,
     // layout (x_local, y_block, z)
     std::vector<comm_row_t> rows(L);
+    // the packing on s writes the rows: it must be done before they are freed (also by an exception)
+    const hpxfft::util::stream_sync_guard rows_written(s);
     for (std::size_t j = 0; j < L; ++j)
     {
         const std::size_t count = m.y_offsets[j + 1] - m.y_offsets[j];
@@ -288,6 +290,8 @@ hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab
         // blocks of x: block j holds the x columns [j * xl, (j + 1) * xl) of the rows (y_local, z); layout
         // (y_local, z, x_block)
         std::vector<comm_row_t> rows2(L);
+        // the packing on s writes the rows: it must be done before they are freed (also by an exception)
+        const hpxfft::util::stream_sync_guard rows2_written(s);
         for (std::size_t j = 0; j < L; ++j)
         {
             if (j != me || m.all_to_all)
