@@ -7,7 +7,7 @@ HPX-FFT computes 2D and 3D real-to-complex FFTs of even and odd sizes:
   `naive` and `sync` in 3D).
 - Distributed memory: 2D with `loop` and `agas`, 3D with slab and pencil decomposition.
 
-The one-dimensional FFTs use an FFTW backend; FFTW and P3DFFT++ serve as reference implementations.
+The one-dimensional FFTs use an FFTW backend; FFTW, P3DFFT++ and (optionally) heFFT serve as reference implementations.
 
 ## Dependencies
 
@@ -27,6 +27,10 @@ and externals, and adds the HPX recipe in `spack-repo/spack_repo/hpxfft` that is
   `networking` takes any combination of `tcp`, `mpi` and `lci`, or `all` for all three, e.g. `networking=tcp,mpi`.
 - For FFTW we recommend `spack install fftw@3.3.10 +mpi +openmp`
 - For P3DFFT++ we recommend `spack install p3dfft3@develop +fftw +mpi`
+- For the optional [heFFT](https://github.com/icl-utk-edu/heffte) reference build heFFT 2.4.1 with the FFTW of the
+  environment into its own prefix (installing it into a spack environment regenerates the view):
+  `cmake <heffte-src> -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=<prefix> -DHeffte_ENABLE_FFTW=ON -DFFTW_ROOT=$(spack location -i fftw)`,
+  then `make install`.
 
 The MPI parcelport needs `MPI_THREAD_MULTIPLE`. On InfiniBand machines a default Open MPI build (no UCX, no verbs) sends
 its traffic over IPoIB TCP, which is 3 to 5 times slower than the native InfiniBand path on buran. Use an Open MPI built
@@ -56,7 +60,8 @@ use the installed library in `install/lib64` (buran, nasrin); elsewhere
 
 - `compile.sh`: builds the library in `build/` and installs it to `install/`.
 - `compile_hpxfft_examples.sh`: builds the HPX-FFT examples in `examples/hpxfft/build` against `install/`.
-- `compile_fftw_examples.sh`: builds the FFTW and P3DFFT++ reference examples in `examples/fftw/build`.
+- `compile_fftw_examples.sh`: builds the FFTW and P3DFFT++ reference examples in `examples/fftw/build`, and the heFFT
+  example if `HEFFTE_ROOT=<heFFT prefix>` is set (P3DFFT++ and heFFT are skipped if not found).
 - `compile_tests.sh`: builds the tests in `test/build`.
 
 Submitted with `sbatch`, the scripts write their logs to the submit directory (`output_compile*_<jobid>.log` and
@@ -206,7 +211,8 @@ machines or FFTW builds apart: it is only valid for the build and machine type i
 ### FFTW
 
 The reference executables in `examples/fftw/build` are `fftw_omp_*`, `fftw_threads_*` (shared) and
-`fftw_mpi_omp_*`, `fftw_mpi_threads_*` (distributed), each for `2d` and `3d`, plus `p3dfft_mpi_omp` (P3DFFT++, 3D).
+`fftw_mpi_omp_*`, `fftw_mpi_threads_*` (distributed), each for `2d` and `3d`, plus `p3dfft_mpi_omp` (P3DFFT++, 3D)
+and `heffte_mpi_3d` (heFFT, 3D).
 The `threads` variants take the same arguments as the `omp` variants.
 
 Shared examples:
@@ -237,6 +243,15 @@ or with P3DFFT++ (`ndim` is the dimension of the process grid, 1 or 2)
 //              nodes ranks    prog       threads N_X N_Y N_Z  ndim header
 srun --mpi=pmix -N 2  -n 4 p3dfft_mpi_omp    4    512 512 512   2     1
 ```
+or with heFFT (FFTW backend, `ndim` is optional: 1 slab, 2 pencil (default))
+```
+//              nodes ranks    prog       threads N_X N_Y N_Z    plan  header ndim
+srun --mpi=pmix -N 2  -n 96 heffte_mpi_3d    1    512 512 512 estimate  1     2
+```
+heFFT is not multithreaded on the CPU: packing, unpacking and the MPI reshapes run on one thread per rank, only the
+1D FFTs of FFTW use `threads` OpenMP threads. Run it with one rank per core and `threads = 1` (48 ranks per buran
+node). heFFT plans FFTW with `FFTW_ESTIMATE` only, so other `plan` values print a note and run with `estimate`; no
+wisdom is used. The runtimes go to `runtimes/runtimes_heffte_mpi_3d.txt`.
 
 
 ## How to Run Benchmarks (wip)
