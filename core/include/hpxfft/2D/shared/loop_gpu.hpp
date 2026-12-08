@@ -12,6 +12,8 @@
 #include "../../util/vector_2d.hpp"  // for hpxfft::util::vector_2d
 #include <hpx/future.hpp>
 #include <map>
+#include <memory>
+#include <stdexcept>
 #include <string>
 
 namespace hpxfft::fft2D::shared
@@ -28,8 +30,18 @@ struct loop_gpu
     loop_gpu() = default;
 
     // true (default): one fused cuFFT 2D plan (the speed of cufftPlan2d; first_fftw is the whole transform, second_fftw
-    // is 0); false: separate batched plans of the rows and of the columns. Call it before initialize.
-    void set_fused_plan(bool fused) { fused_ = fused; }
+    // is 0); false: separate batched plans of the rows and of the columns. Call it before initialize: the plans are made
+    // there. Changing it between initialize and the end of the transform (download) throws std::logic_error; a change
+    // after the transform applies from the next initialize on.
+    void set_fused_plan(bool fused)
+    {
+        if (fused != fused_ && (ready_ || uploaded_ || transformed_))
+        {
+            throw std::logic_error("set_fused_plan of the 2D shared GPU loop: the plans of the pending transform are "
+                                   "already made (call it before initialize)");
+        }
+        fused_ = fused;
+    }
 
     // ny: number of real values per row; 0 derives it from the row length as 2 * (n_col / 2 - 1).
     // device: CUDA device (-1: the current one). PLAN_FLAG is accepted for parity with the CPU classes; cuFFT plans
@@ -42,7 +54,10 @@ struct loop_gpu
 
     // Device resident variant: upload() copies the input to the GPU, fft_2d_r2c_device() transforms it there and
     // download() brings the result back; the three steps are asynchronous on the stream of the object and ordered by
-    // it. The futures become ready when the stream has passed the step.
+    // it. The futures become ready when the stream has passed the step. Every fft_2d_r2c_device needs its own upload
+    // (the transform is in place: a second one without upload throws std::logic_error); upload may be repeated, it
+    // copies the input of initialize again. The future of download owns the result and the timings it records: the
+    // object may be destroyed before it is ready.
     hpx::future<void> upload();
     hpx::future<void> fft_2d_r2c_device();
     hpx::future<vector_2d> download();
@@ -64,9 +79,12 @@ struct loop_gpu
     hpxfft::util::device_vector_2d<real> device_values_;
     vector_2d host_values_;
     hpxfft::util::cuda_event ev_start_, ev_h2d_, ev_first_, ev_second_, ev_d2h_;
-    std::map<std::string, real> measurements_;
+    // shared with the continuation of download (it records the timings, possibly after the object is gone)
+    std::shared_ptr<std::map<std::string, real>> measurements_ = std::make_shared<std::map<std::string, real>>();
     hpxfft::util::cuda_polling polling_;
     bool fused_ = true;
+    // the value of fused_ the plans were made with
+    bool fused_planned_ = true;
     bool ready_ = false;
     bool uploaded_ = false;
     bool transformed_ = false;

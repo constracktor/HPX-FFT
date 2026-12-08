@@ -140,6 +140,40 @@ int entrypoint(int, char **)
         HPXFFT_CUDA_CHECK(cudaGetDevice(&current));
         CHECK(current == before);
     }
+    // the transform is in place: a second fft_2d_r2c_device needs a new upload (which copies the input again)
+    {
+        loop_gpu fft;
+        fft.initialize(make_input(6, 10), "estimate", 10);
+        fft.upload().get();
+        fft.fft_2d_r2c_device().get();
+        CHECK_THROWS_AS(fft.fft_2d_r2c_device(), std::logic_error);
+        fft.upload().get();
+        fft.fft_2d_r2c_device().get();
+        CHECK(max_error_vs_reference(fft.download().get(), 6, 10) < 1e-9);
+    }
+    // the plan mode cannot change between initialize and the end of the transform; afterwards it applies from the
+    // next initialize on
+    {
+        loop_gpu fft;
+        fft.initialize(make_input(8, 10), "estimate", 10);
+        CHECK_THROWS_AS(fft.set_fused_plan(false), std::logic_error);
+        CHECK_NOTHROW(fft.set_fused_plan(true));
+        CHECK(max_error_vs_reference(fft.fft_2d_r2c(), 8, 10) < 1e-9);
+        CHECK_NOTHROW(fft.set_fused_plan(false));
+        fft.initialize(make_input(8, 10), "estimate", 10);
+        CHECK(max_error_vs_reference(fft.fft_2d_r2c(), 8, 10) < 1e-9);
+        CHECK(fft.get_measurement("second_fftw") >= 0.0);
+    }
+    // the future of download owns the result: the object may be destroyed before it is ready
+    {
+        std::optional<loop_gpu> fft(std::in_place);
+        fft->initialize(make_input(64, 62), "estimate", 62);
+        fft->upload();
+        fft->fft_2d_r2c_device();
+        hpx::future<vector_2d> result = fft->download();
+        fft.reset();
+        CHECK(max_error_vs_reference(result.get(), 64, 62) < 1e-9);
+    }
     entrypoint_completed = true;
     return hpx::finalize();
 }

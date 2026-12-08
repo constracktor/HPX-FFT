@@ -15,6 +15,8 @@ void hpxfft::fft2D::shared::loop_gpu::initialize(
     ready_ = false;
     uploaded_ = false;
     transformed_ = false;
+    // a fresh map: the continuation of an earlier download may still write the old one
+    measurements_ = std::make_shared<std::map<std::string, real>>();
     host_values_ = std::move(values_vec);
     hpxfft::util::check_strided_shape_2d(host_values_.n_row(), host_values_.n_col(), "the 2D shared GPU loop");
     dim_c_x_ = host_values_.n_row();
@@ -53,7 +55,8 @@ void hpxfft::fft2D::shared::loop_gpu::initialize(
     // every value checked to fit the int of the plan API
     using hpxfft::util::cufft_adapter::plan_int;
     constexpr const char *what = "the 2D shared GPU loop";
-    if (fused_)
+    fused_planned_ = fused_;
+    if (fused_planned_)
     {
         // one 2D plan of the whole transform: nx x ny real values, in place on the padded rows
         const int dims[2] = { plan_int(dim_c_x_, what), plan_int(dim_r_y_, what) };
@@ -92,8 +95,8 @@ void hpxfft::fft2D::shared::loop_gpu::initialize(
     }
     device_values_ = hpxfft::util::device_vector_2d<real>(host_values_.n_row(), host_values_.n_col(), stream_.get());
     HPXFFT_CUDA_CHECK(cudaStreamSynchronize(stream_.get()));
-    measurements_["plan"] = t.elapsed();
-    measurements_["plan_flops"] = fused_ ? fft_nd_.flops() : fft_r2c_.flops() + fft_c2c_.flops();
+    (*measurements_)["plan"] = t.elapsed();
+    (*measurements_)["plan_flops"] = fused_planned_ ? fft_nd_.flops() : fft_r2c_.flops() + fft_c2c_.flops();
     // allow one transform
     ready_ = true;
 }
@@ -126,7 +129,9 @@ hpx::future<void> hpxfft::fft2D::shared::loop_gpu::fft_2d_r2c_device()
     const hpxfft::util::device_guard guard(device_);
     auto *d_real = device_values_.data();
     auto *d_complex = reinterpret_cast<cufftDoubleComplex *>(device_values_.data());
-    if (fused_)
+    // in place: the uploaded input is consumed, a second transform needs a new upload
+    uploaded_ = false;
+    if (fused_planned_)
     {
         fft_nd_.execute(d_real, d_complex);
         ev_first_.record(stream_.get());
@@ -155,18 +160,37 @@ hpx::future<hpxfft::fft2D::shared::loop_gpu::vector_2d> hpxfft::fft2D::shared::l
     transformed_ = false;
     device_values_.to_host(host_values_, stream_.get());
     ev_d2h_.record(stream_.get());
-    return hpx::cuda::experimental::detail::get_future_with_event(stream_.get(), device_)
-        .then(
-            [this](hpx::future<void> &&f)
-            {
-                f.get();
-                measurements_["h2d"] = hpxfft::util::cuda_event::elapsed(ev_start_, ev_h2d_);
-                measurements_["first_fftw"] = hpxfft::util::cuda_event::elapsed(ev_h2d_, ev_first_);
-                measurements_["second_fftw"] = hpxfft::util::cuda_event::elapsed(ev_first_, ev_second_);
-                measurements_["d2h"] = hpxfft::util::cuda_event::elapsed(ev_second_, ev_d2h_);
-                measurements_["total"] = hpxfft::util::cuda_event::elapsed(ev_start_, ev_d2h_);
-                return std::move(host_values_);
-            });
+    auto ready = hpx::cuda::experimental::detail::get_future_with_event(stream_.get(), device_);
+    // the continuation owns what it needs (not `this`): the result buffer the copy writes, the events of the timings,
+    // the map they go to and a reference of the event polling. The object may be destroyed before it runs; its stream
+    // then finishes the copy first (the stream synchronizes on destruction). The next initialize creates new events.
+    struct pending
+    {
+        vector_2d result;
+        hpxfft::util::cuda_event start, h2d, first, second, d2h;
+        std::shared_ptr<std::map<std::string, real>> measurements;
+        hpxfft::util::cuda_polling polling;
+    };
+    auto state = std::make_shared<pending>(pending{ std::move(host_values_),
+                                                    std::move(ev_start_),
+                                                    std::move(ev_h2d_),
+                                                    std::move(ev_first_),
+                                                    std::move(ev_second_),
+                                                    std::move(ev_d2h_),
+                                                    measurements_,
+                                                    hpxfft::util::cuda_polling::acquire() });
+    return ready.then(
+        [state](hpx::future<void> &&f)
+        {
+            f.get();
+            auto &m = *state->measurements;
+            m["h2d"] = hpxfft::util::cuda_event::elapsed(state->start, state->h2d);
+            m["first_fftw"] = hpxfft::util::cuda_event::elapsed(state->h2d, state->first);
+            m["second_fftw"] = hpxfft::util::cuda_event::elapsed(state->first, state->second);
+            m["d2h"] = hpxfft::util::cuda_event::elapsed(state->second, state->d2h);
+            m["total"] = hpxfft::util::cuda_event::elapsed(state->start, state->d2h);
+            return std::move(state->result);
+        });
 }
 
 hpxfft::fft2D::shared::loop_gpu::vector_2d hpxfft::fft2D::shared::loop_gpu::fft_2d_r2c()
@@ -181,7 +205,9 @@ hpxfft::fft2D::shared::loop_gpu::vector_2d hpxfft::fft2D::shared::loop_gpu::fft_
 
 hpxfft::real hpxfft::fft2D::shared::loop_gpu::get_measurement(const std::string &name) const
 {
-    return hpxfft::util::get_measurement(measurements_, name);
+    // a moved-from object has no map
+    static const std::map<std::string, real> none;
+    return hpxfft::util::get_measurement(measurements_ ? *measurements_ : none, name);
 }
 
 void hpxfft::fft2D::shared::loop_gpu::write_plans_to_file(std::string file_path)
@@ -191,7 +217,7 @@ void hpxfft::fft2D::shared::loop_gpu::write_plans_to_file(std::string file_path)
     {
         throw std::runtime_error("Failed to open file: " + file_path);
     }
-    if (fused_)
+    if (fused_planned_)
     {
         fprintf(file, "cuFFT fused 2D plan:\n");
         fft_nd_.print_plan(file);
