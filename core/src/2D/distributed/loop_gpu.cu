@@ -223,6 +223,9 @@ hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop
         const auto sync_start = m.t.now();
         m.barrier->wait();
         sync_time = m.t.now() - sync_start;
+        // a blocking wait may resume this HPX thread on another worker thread, whose current CUDA device
+        // may be another one: the device again before the next allocation or launch
+        m.set_device();
     }
     m.fft_r2c.execute(reinterpret_cast<double *>(m.d_values.data()), z_values);
     m.ev_r2c.record(s);
@@ -254,6 +257,7 @@ hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop
                   [&m, nxl, nyl, dcx](const std::size_t src, const double2 *block, cudaStream_t stream)
                   { gpu::transpose_complex(block, nyl, m.d_trans.data() + src * nxl, dcx, nxl, nyl, stream); });
     const auto stop_first_comm = m.t.now();
+    m.set_device();
 
     // ---- second dimension: c2c along x on the contiguous rows
     m.ev_pre_c2c.record(s);
@@ -304,6 +308,7 @@ hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop
                 gpu::transpose_complex(block, nxl, m.d_values.data() + m.y_offsets[src], dcy, count, nxl, stream);
             });
         stop_second_comm = m.t.now();
+        m.set_device();
         m.ev_pre_d2h.record(s);
         result = vector_2d(nxl, 2 * dcy, vector_2d::uninitialized);
         HPXFFT_CUDA_CHECK(

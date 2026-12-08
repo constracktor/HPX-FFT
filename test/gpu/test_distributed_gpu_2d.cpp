@@ -32,7 +32,10 @@ int hpx_main(hpx::program_options::variables_map &vm)
     {
         int ndev = 0;
         cudaGetDeviceCount(&ndev);
-        const int device = ndev > 0 ? static_cast<int>(me % ndev) : 0;
+        // --high_device: the devices counted from the last one (with several visible devices, not the device 0
+        // that is current on the worker threads at first)
+        const int local = ndev > 0 ? static_cast<int>(me % ndev) : 0;
+        const int device = vm["high_device"].as<bool>() ? ndev - 1 - local : local;
         const std::size_t nxl = nx / nl, x0 = me * nxl;
         // --odd_row: one more value per row (an odd row length is not a whole number of complex values)
         const std::size_t n_col = vm["odd_row"].as<bool>() ? 2 * dcy + 1 : 2 * dcy;
@@ -152,7 +155,8 @@ int main(int argc, char **argv)
         "expect_throw", po::value<bool>()->default_value(false), "initialize must be rejected")(
         "sync", po::value<bool>()->default_value(false), "barrier after the upload")(
         "overlap", po::value<bool>()->default_value(false), "another object lives until before the transform")(
-        "odd_row", po::value<bool>()->default_value(false), "rows of an odd number of values");
+        "odd_row", po::value<bool>()->default_value(false), "rows of an odd number of values")(
+        "high_device", po::value<bool>()->default_value(false), "devices counted from the last one");
     hpx::init_params p;
     p.desc_cmdline = desc;
     // run hpx_main on every locality

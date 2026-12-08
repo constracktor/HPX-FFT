@@ -259,6 +259,9 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
         const auto sync_start = m.t.now();
         m.barrier->wait();
         sync_time = m.t.now() - sync_start;
+        // a blocking wait may resume this HPX thread on another worker thread, whose current CUDA device
+        // may be another one: the device again before the next allocation or launch
+        m.set_device();
     }
     m.fft_z.execute(reinterpret_cast<double *>(d_in), z_in);
     ev[2].record(s);
@@ -288,6 +291,7 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
             [&](const std::size_t src, const double2 *block, cudaStream_t stream)
             { gpu::copy_box3d(block, yl * zl, zl, 1, d_a + src * yl, zl * ny, 1, ny, xl, yl, zl, stream); });
         m.measurements["first_comm"] = m.t.now() - start;
+        m.set_device();
     }
     // ---- y transform
     ev[3].record(s);
@@ -319,6 +323,7 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
             [&](const std::size_t src, const double2 *block, cudaStream_t stream)
             { gpu::copy_box3d(block, zl * yl, yl, 1, d_b + src * xl, 1, nx, zl * nx, xl, zl, yl, stream); });
         m.measurements["second_comm"] = m.t.now() - start;
+        m.set_device();
     }
     // ---- x transform
     ev[5].record(s);
@@ -362,6 +367,7 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
                 [&](const std::size_t src, const double2 *block, cudaStream_t stream)
                 { gpu::copy_box3d(block, zl * xl, xl, 1, d_a + src * yl, 1, ny, zl * ny, yl, zl, xl, stream); });
             third_comm = m.t.now() - start;
+            m.set_device();
         }
         // ---- exchange A back: y blocks out, z blocks in. Block j: (x_local, z_local, y block j)
         {
@@ -392,6 +398,7 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
                         block, zs * yl, yl, 1, d_in + m.z_offsets[src], yl * dcz, 1, dcz, xl, zs, yl, stream);
                 });
             fourth_comm = m.t.now() - start;
+            m.set_device();
         }
         ev[7].record(s);
         result = vector_3d(xl, yl, 2 * dcz, vector_3d::uninitialized);

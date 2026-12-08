@@ -222,6 +222,8 @@ class device_exchange
                                                  { return handle_received(src, f.get(), unpack); }));
             }
             pack_done.get();
+            // the wait may resume this HPX thread on a worker thread with another current device: the sends allocate
+            set_device();
             for (std::size_t k = 1; k < L; ++k)
             {
                 const std::size_t dst = (me + k) % L;

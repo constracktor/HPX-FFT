@@ -221,6 +221,9 @@ hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab
         const auto sync_start = m.t.now();
         m.barrier->wait();
         sync_time = m.t.now() - sync_start;
+        // a blocking wait may resume this HPX thread on another worker thread, whose current CUDA device
+        // may be another one: the device again before the next allocation or launch
+        m.set_device();
     }
     m.fft_z.execute(reinterpret_cast<double *>(m.d_values.data()), z_values);
     m.ev_z.record(s);
@@ -267,6 +270,7 @@ hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab
                       gpu::transpose_complex(block, nyl * dcz, m.d_trans.data() + src * xl, nx, xl, nyl * dcz, stream);
                   });
     const auto stop_first_comm = m.t.now();
+    m.set_device();
 
     // ---- x transform: contiguous rows of length nx
     m.ev_pre_x.record(s);
@@ -319,6 +323,7 @@ hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab
                               block, xl, m.d_values.data() + m.y_offsets[src] * dcz, ny * dcz, count * dcz, xl, stream);
                       });
         stop_second_comm = m.t.now();
+        m.set_device();
         m.ev_pre_d2h.record(s);
         result = vector_3d(xl, ny, 2 * dcz, vector_3d::uninitialized);
         HPXFFT_CUDA_CHECK(

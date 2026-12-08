@@ -297,3 +297,46 @@ add_gpu_distributed_test(
   --ny=37
   --run=p2p
   --overlap=1)
+
+# every locality sees all GPUs of the node and runs on one other than device 0
+# (the device current on the worker threads at first): the classes must make
+# their device current again after every wait, on whatever worker thread the
+# transform resumes
+function(add_gpu_all_devices_test name program localities)
+  add_gpu_distributed_test(${name} ${program} ${localities} ${ARGN}
+                           --high_device=1)
+  set_property(TEST ${name} PROPERTY ENVIRONMENT HPXFFT_TEST_ALL_GPUS=1)
+endfunction()
+add_gpu_all_devices_test(
+  gpu_dist_2d_L2_40x37_p2p_alldev
+  test_distributed_gpu_2d
+  2
+  --nx=40
+  --ny=37
+  --run=p2p
+  --sync=1)
+add_gpu_all_devices_test(
+  gpu_dist_2d_L2_40x37_mailbox_alldev
+  test_distributed_gpu_2d
+  2
+  --nx=40
+  --ny=37
+  --run=mailbox)
+add_gpu_all_devices_test(
+  gpu_dist_3d_slab_L2_12x13x10_p2p_alldev
+  test_distributed_gpu_3d
+  2
+  --nx=12
+  --ny=13
+  --nz=10
+  --run=p2p
+  --sync=1)
+add_gpu_all_devices_test(
+  gpu_dist_3d_pencil_L4_12x12x13_p2p_alldev
+  test_distributed_gpu_3d_pencil
+  4
+  --nx=12
+  --ny=12
+  --nz=13
+  --run=p2p
+  --sync=1)

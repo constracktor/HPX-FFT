@@ -29,6 +29,15 @@ int hpx_main(hpx::program_options::variables_map &vm)
     std::string what;
     try
     {
+        // --high_device: the devices counted from the last one (with several visible devices, not the device 0
+        // that is current on the worker threads at first); otherwise the default device of the class
+        int device = -1;
+        if (vm["high_device"].as<bool>())
+        {
+            int ndev = 0;
+            cudaGetDeviceCount(&ndev);
+            device = ndev > 0 ? ndev - 1 - static_cast<int>(me % ndev) : -1;
+        }
         const std::size_t nxl = nx / nl, x0 = me * nxl;
         hpxfft::fft3D::distributed::slab_gpu::vector_3d v(nxl, ny, 2 * dcz);
         for (std::size_t i = 0; i < nxl; ++i)
@@ -47,7 +56,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
         bool initialized = true;
         try
         {
-            f.initialize(std::move(v), run, "estimate", nz);
+            f.initialize(std::move(v), run, "estimate", nz, device);
         }
         catch (const std::exception &e)
         {
@@ -162,7 +171,8 @@ int main(int argc, char **argv)
         "run", po::value<std::string>()->default_value("p2p"), "p2p | all_to_all")(
         "transposed", po::value<bool>()->default_value(false), "transposed output")(
         "expect_throw", po::value<bool>()->default_value(false), "initialize must be rejected")(
-        "sync", po::value<bool>()->default_value(false), "barrier after the upload");
+        "sync", po::value<bool>()->default_value(false), "barrier after the upload")(
+        "high_device", po::value<bool>()->default_value(false), "devices counted from the last one");
     hpx::init_params p;
     p.desc_cmdline = desc;
     // run hpx_main on every locality
