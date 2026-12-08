@@ -14,6 +14,10 @@ using vector_2d = hpxfft::util::vector_2d<double>;
 
 namespace
 {
+// set by the entrypoint once all its checks ran: a runtime that fails to start (or an entrypoint that stops early)
+// must not let the test pass without them
+bool entrypoint_completed = false;
+
 vector_2d make_input(std::size_t nx, std::size_t ny)
 {
     const std::size_t dcy = ny / 2 + 1;
@@ -136,6 +140,7 @@ int entrypoint(int, char **)
         HPXFFT_CUDA_CHECK(cudaGetDevice(&current));
         CHECK(current == before);
     }
+    entrypoint_completed = true;
     return hpx::finalize();
 }
 }  // namespace
@@ -143,5 +148,7 @@ int entrypoint(int, char **)
 TEST_CASE("shared gpu loop fft 2d r2c produces correct output", "[gpu][shared gpu loop][fft]")
 {
     HPXFFT_REQUIRE_CUDA_DEVICE();
-    hpx::init(&entrypoint, 0, nullptr);
+    entrypoint_completed = false;
+    REQUIRE(hpx::init(&entrypoint, 0, nullptr) == 0);
+    REQUIRE(entrypoint_completed);
 }

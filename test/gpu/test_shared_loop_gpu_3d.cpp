@@ -14,6 +14,10 @@ using vector_3d = hpxfft::util::vector_3d<double>;
 
 namespace
 {
+// set by the entrypoint once all its checks ran: a runtime that fails to start (or an entrypoint that stops early)
+// must not let the test pass without them
+bool entrypoint_completed = false;
+
 int entrypoint(int, char **)
 {
     // even and odd nz (nz / 2 + 1 complex values per row), prime factors, single planes
@@ -98,6 +102,7 @@ int entrypoint(int, char **)
         HPXFFT_CUDA_CHECK(cudaGetDevice(&current));
         CHECK(current == before);
     }
+    entrypoint_completed = true;
     return hpx::finalize();
 }
 }  // namespace
@@ -105,5 +110,7 @@ int entrypoint(int, char **)
 TEST_CASE("shared gpu loop fft 3d r2c produces correct output", "[gpu][shared gpu loop][fft]")
 {
     HPXFFT_REQUIRE_CUDA_DEVICE();
-    hpx::init(&entrypoint, 0, nullptr);
+    entrypoint_completed = false;
+    REQUIRE(hpx::init(&entrypoint, 0, nullptr) == 0);
+    REQUIRE(entrypoint_completed);
 }
