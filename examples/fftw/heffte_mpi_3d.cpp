@@ -64,6 +64,15 @@ int main(int argc, char *argv[])
     std::string plan_flag = argv[5];
     bool print_header = std::stoi(argv[6]);
     int ndim = argc > 7 ? std::stoi(argv[7]) : 2;  // 1: slab, 2: pencil
+    // 1: the result has the layout of the input (X-split slabs / Z pencils), heFFT adds a final reshape; default 0
+    bool same_layout = argc > 8 && std::stoi(argv[8]) != 0;
+    // 9th argument: heFFT reshape algorithm alltoallv (default), alltoall, p2p_plined or p2p
+    std::string algorithm = argc > 9 ? argv[9] : "alltoallv";
+    if (algorithm != "alltoallv" && algorithm != "alltoall" && algorithm != "p2p_plined" && algorithm != "p2p")
+    {
+        std::cerr << "unknown heFFT reshape algorithm " << algorithm << std::endl;
+        return 1;
+    }
 
     ////////////////////////////////////////////////////////////////
     // Time measurement
@@ -116,9 +125,20 @@ int main(int argc, char *argv[])
         std::array<int, 3> in_grid = { 1, p1, p2 };   // Z complete; slab: {1, 1, n_ranks}
         std::array<int, 3> out_grid = { p1, p2, 1 };  // X complete; slab: {1, n_ranks, 1}
         heffte::box3d<> inbox = heffte::split_world(real_world, in_grid)[rank];
+        if (same_layout)
+        {
+            // r2c halves Z, so the result keeps the process grid of the input
+            out_grid = in_grid;
+        }
         heffte::box3d<> outbox = heffte::split_world(complex_world, out_grid)[rank];
         heffte::plan_options options = heffte::default_options<heffte::backend::fftw>();
         options.use_pencils = (ndim != 1);
+        if (algorithm == "alltoall")
+            options.algorithm = heffte::reshape_algorithm::alltoall;
+        else if (algorithm == "p2p_plined")
+            options.algorithm = heffte::reshape_algorithm::p2p_plined;
+        else if (algorithm == "p2p")
+            options.algorithm = heffte::reshape_algorithm::p2p;
 
         ////////////////////////////////////////////////////////////////
         // Plan creation (constructor + warm-up forward, which creates the FFTW plans)
@@ -186,11 +206,11 @@ int main(int argc, char *argv[])
             runtime_file.open("runtimes/runtimes_heffte_mpi_3d.txt", std::ios_base::app);
             if (print_header)
             {
-                runtime_file << "n_ranks;n_threads;n_x;n_y;n_z;plan;ndim;planning;heffte_3d_r2c;\n";
+                runtime_file << "n_ranks;n_threads;n_x;n_y;n_z;plan;ndim;planning;heffte_3d_r2c;algorithm;same_layout;\n";
             }
             runtime_file << n_ranks << ";" << n_threads << ";" << dim_r_x << ";" << dim_r_y << ";" << dim_r_z << ";"
                          << plan_flag << ";" << ndim << ";" << runtimes["plan_heffte_r2c"] << ";"
-                         << runtimes["heffte_r2c"] << ";\n";
+                         << runtimes["heffte_r2c"] << ";" << algorithm << ";" << same_layout << ";\n";
             runtime_file.close();
         }
     }  // end heFFT scope

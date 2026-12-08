@@ -245,11 +245,19 @@ srun --mpi=pmix -N 2  -n 4 p3dfft_mpi_omp    4    512 512 512   2     1
 ```
 or with heFFT (FFTW backend; in 3D `ndim` is optional: 1 slab, 2 pencil (default); 2D always uses slabs)
 ```
-//              nodes ranks    prog       threads  N_X   N_Y        plan  header
-srun --mpi=pmix -N 2  -n 96 heffte_mpi_2d    1    16384 16384    estimate  1
-//              nodes ranks    prog       threads N_X N_Y N_Z    plan  header ndim
-srun --mpi=pmix -N 2  -n 96 heffte_mpi_3d    1    512 512 512 estimate  1     2
+//              nodes ranks    prog       threads  N_X   N_Y        plan  header same_layout algorithm
+srun --mpi=pmix -N 2  -n 96 heffte_mpi_2d    1    16384 16384    estimate  1       0        p2p_plined
+//              nodes ranks    prog       threads N_X N_Y N_Z    plan  header ndim same_layout algorithm
+srun --mpi=pmix -N 2  -n 96 heffte_mpi_3d    1    512 512 512 estimate  1     1     0        p2p_plined
 ```
+`same_layout` (default 0): heFFT's result is transposed (split over Y), like `transposed_out` of HPX-FFT and
+`FFTW_MPI_TRANSPOSED_OUT`; 1 adds the final reshape back to the layout of the input. `algorithm` is the heFFT reshape:
+`alltoallv` (heFFT default), `alltoall`, `p2p_plined` or `p2p`. The default `MPI_Alltoallv` is erratic with Open MPI/UCX
+for many ranks with small messages (8 nodes x 48 ranks, 512^3: 175-385 ms; `p2p_plined` 27 ms), so the benchmark
+scripts use `p2p_plined` (`HEFFTE_ALGORITHM`).
+The FFTW MPI examples (`fftw_mpi_omp_3d`, `fftw_mpi_threads_3d`) take an 8th argument `transposed_out` (after the
+optional wisdom file, "" for none): 1 plans with `FFTW_MPI_TRANSPOSED_OUT`, one global transpose less; their runtimes go
+to `runtimes_mpi_omp_3d_t.txt` / `runtimes_mpi_threads_3d_t.txt`.
 heFFT has no separate 2D class (`fft2d_r2c` is `fft3d_r2c` on a box with one dimension of size 1), so the 2D example
 uses `fft2d_r2c` with the input split over X like `fftw_mpi_omp_2d`.
 heFFT is not multithreaded on the CPU: packing, unpacking and the MPI reshapes run on one thread per rank, only the
@@ -282,6 +290,8 @@ Notes on the run scripts:
   rank per core (`HEFFTE_RANKS_PER_NODE`, default 48) because heFFT is not threaded; `run_heffte_{strong,weak}_distributed.sh`
   launch it. The 3D example runs as slab (`HEFFTE_NDIM=1`, default) or pencil (`HEFFTE_NDIM=2`). heFFT always plans with
   `FFTW_ESTIMATE`, so the plan flag is recorded as `estimate`.
+  The reshape algorithm is `HEFFTE_ALGORITHM` (default `p2p_plined`) and `HEFFTE_SAME_LAYOUT=1` adds the final reshape to the
+  input layout.
 - The FFTW and P3DFFT++ scripts pin the OpenMP threads (`OMP_PROC_BIND=close`, `OMP_PLACES=cores`) inside the CPUs that
   Slurm gives each task.
 - The HPX size runs pass `--hpx:ini=hpx.stacks.use_guard_pages=0`: every HPX thread stack with a guard page needs two

@@ -14,6 +14,12 @@
 pwd; hostname; date
 # heFFT decomposition of the 3D example: slab (1, like the FFTW MPI examples) or pencil (2). HEFFTE_NDIM overrides.
 NDIM=${HEFFTE_NDIM:-1}
+# heFFT reshape algorithm: alltoallv (heFFT default), alltoall, p2p_plined or p2p. The default MPI_Alltoallv is erratic
+# with many ranks of small messages (Open MPI/UCX, 8 nodes x 48 ranks: 175-385 ms against 27 ms), so p2p_plined is the
+# default here. HEFFTE_ALGORITHM overrides.
+ALGORITHM=${HEFFTE_ALGORITHM:-p2p_plined}
+# 1: the result has the layout of the input (heFFT adds a final reshape), 0: transposed result (the heFFT default)
+SAME_LAYOUT=${HEFFTE_SAME_LAYOUT:-0}
 # Parameters
 POW_START=$3
 POW_STOP=$4
@@ -25,8 +31,9 @@ PARTITION=$8
 COMMAND="srun --mpi=pmix -p $PARTITION -N $((2**POW_START)) -n $((2**POW_START*RANKS_PER_NODE)) --ntasks-per-node=$RANKS_PER_NODE -c 1 --cpu-bind=cores"
 EXECUTABLE=$1
 # the 3D example takes the decomposition as last argument
-NDIM_ARG=""
-if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then NDIM_ARG="$NDIM"; fi
+# the 2D example has no decomposition argument; both take the layout and the algorithm last
+NDIM_ARG="$SAME_LAYOUT $ALGORITHM"
+if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then NDIM_ARG="$NDIM $SAME_LAYOUT $ALGORITHM"; fi
 ARGUMENTS="$BASE_SIZE $BASE_SIZE $2"
 if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
     ARGUMENTS="$BASE_SIZE $BASE_SIZE $BASE_SIZE $2"

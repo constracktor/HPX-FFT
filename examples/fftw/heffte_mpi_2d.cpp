@@ -61,6 +61,15 @@ int main(int argc, char *argv[])
     const std::uint32_t dim_c_y = dim_r_y / 2 + 1;     // R2C halves the last (Y) dimension
     std::string plan_flag = argv[4];
     bool print_header = std::stoi(argv[5]);
+    // 6th argument: 1 = the result has the layout of the input (rows of X), heFFT adds a final reshape; default 0 (the
+    // result is split over Y). 7th argument: reshape algorithm alltoallv (heFFT default), alltoall, p2p_plined or p2p
+    const bool same_layout = argc > 6 && std::stoi(argv[6]) != 0;
+    const std::string algorithm = argc > 7 ? argv[7] : "alltoallv";
+    if (algorithm != "alltoallv" && algorithm != "alltoall" && algorithm != "p2p_plined" && algorithm != "p2p")
+    {
+        std::cerr << "unknown heFFT reshape algorithm " << algorithm << std::endl;
+        return 1;
+    }
 
     ////////////////////////////////////////////////////////////////
     // Time measurement
@@ -102,13 +111,21 @@ int main(int argc, char *argv[])
         heffte::box2d<> real_world({ 0, 0, 0 }, { int(dim_r_y) - 1, int(dim_r_x) - 1, 0 });
         heffte::box2d<> complex_world({ 0, 0, 0 }, { int(dim_c_y) - 1, int(dim_r_x) - 1, 0 });
         heffte::box2d<> inbox = heffte::split_world(real_world, { 1, n_ranks, 1 })[rank];      // rows of X
-        heffte::box2d<> outbox = heffte::split_world(complex_world, { n_ranks, 1, 1 })[rank];  // columns of Y
+        heffte::box2d<> outbox =
+            heffte::split_world(complex_world, same_layout ? std::array<int, 3>{ 1, n_ranks, 1 } : std::array<int, 3>{ n_ranks, 1, 1 })[rank];  // columns of Y, rows of X with same_layout
+        heffte::plan_options options = heffte::default_options<heffte::backend::fftw>();
+        if (algorithm == "alltoall")
+            options.algorithm = heffte::reshape_algorithm::alltoall;
+        else if (algorithm == "p2p_plined")
+            options.algorithm = heffte::reshape_algorithm::p2p_plined;
+        else if (algorithm == "p2p")
+            options.algorithm = heffte::reshape_algorithm::p2p;
 
         ////////////////////////////////////////////////////////////////
         // Plan creation (constructor + warm-up forward, which creates the FFTW plans)
         MPI_Barrier(comm);
         auto start_plan_r2c = t.now();
-        heffte::fft2d_r2c<heffte::backend::fftw> fft(inbox, outbox, 0, comm);
+        heffte::fft2d_r2c<heffte::backend::fftw> fft(inbox, outbox, 0, comm, options);
         // allocated without zero-filling; the pages are touched by the threads below and by heFFT
         std::vector<real, first_touch::default_init_allocator<real>> input(fft.size_inbox());
         std::vector<std::complex<real>, first_touch::default_init_allocator<std::complex<real>>> output(
@@ -165,10 +182,11 @@ int main(int argc, char *argv[])
             runtime_file.open("runtimes/runtimes_heffte_mpi_2d.txt", std::ios_base::app);
             if (print_header)
             {
-                runtime_file << "n_ranks;n_threads;n_x;n_y;plan;planning;heffte_2d_r2c;\n";
+                runtime_file << "n_ranks;n_threads;n_x;n_y;plan;planning;heffte_2d_r2c;algorithm;same_layout;\n";
             }
             runtime_file << n_ranks << ";" << n_threads << ";" << dim_r_x << ";" << dim_r_y << ";" << plan_flag << ";"
-                         << runtimes["plan_heffte_r2c"] << ";" << runtimes["heffte_r2c"] << ";\n";
+                         << runtimes["plan_heffte_r2c"] << ";" << runtimes["heffte_r2c"] << ";" << algorithm << ";" << same_layout
+                         << ";\n";
             runtime_file.close();
         }
     }  // end heFFT scope
