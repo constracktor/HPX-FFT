@@ -4,12 +4,14 @@
 
 #include "cuda_check.hpp"
 #include <cstddef>
+#include <cstdio>
 #include <utility>
 
 namespace hpxfft::util
 {
 // Owning device allocation of `n` elements of T, stream-ordered (cudaMallocAsync / cudaFreeAsync on the stream it was
-// created with). Move-only; a moved-from buffer is empty.
+// created with). Move-only; a moved-from buffer is empty. A failed free (the destructor cannot throw) falls back to a
+// plain cudaFree and is reported on stderr if that fails too.
 template <typename T>
 class device_buffer
 {
@@ -64,7 +66,22 @@ class device_buffer
     {
         if (ptr_ != nullptr)
         {
-            cudaFreeAsync(ptr_, stream_);
+            cudaError_t e = cudaFreeAsync(ptr_, stream_);
+            if (e != cudaSuccess)
+            {
+                // clear the error state, then free without the stream (e.g. a stream that is no longer valid)
+                cudaGetLastError();
+                e = cudaFree(ptr_);
+            }
+            if (e != cudaSuccess && e != cudaErrorCudartUnloading)
+            {
+                // a destructor cannot throw: report it (at process exit, after the runtime is gone, stay quiet)
+                cudaGetLastError();
+                std::fprintf(stderr,
+                             "hpxfft::util::device_buffer: freeing %zu bytes failed: %s\n",
+                             bytes(),
+                             cudaGetErrorString(e));
+            }
             ptr_ = nullptr;
         }
         size_ = 0;
