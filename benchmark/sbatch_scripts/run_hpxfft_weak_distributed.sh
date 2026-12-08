@@ -40,6 +40,10 @@ PARCELPORT=${10}
 OPTIONS=""
 parcelport_setup "$PARCELPORT" $((2**POW_START)) $THREADS $PARTITION || exit 1
 EXECUTABLE=$1
+# HPXFFT_TRANSPOSED_OUT=1: the result stays in the transposed layout (no exchange back to the input layout, one
+# all-to-all less); default 0 returns the original layout
+TRANSPOSED_ARG=""
+if [[ "${HPXFFT_TRANSPOSED_OUT:-0}" == "1" ]]; then TRANSPOSED_ARG="--transposed_out=1"; fi
 # the 2D agas component needs ny / 2 + 1 divisible by the number of localities: ny = size - 2 (nx = size)
 NY_OFFSET=0
 if [[ "$(basename "$EXECUTABLE")" == *"agas"* ]]; then
@@ -53,12 +57,12 @@ if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
 fi
 
 # Weak scaling loop from 2^pow_start to 2^pow_stop nodes
-echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
-HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS --header=true
+echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS
+HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS --header=true
 for (( j=1; j<$LOOP; j=j+1 ))
 do
-    echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
-    HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
+    echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS
+    HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS
 done
 for (( i=2**($POW_START+1); i<=2**$POW_STOP; i=i*2 ))
 do
@@ -69,8 +73,8 @@ do
     fi
     for (( j=0; j<$LOOP; j=j+1 ))
     do
-        echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
-        HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
+        echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS
+        HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS
     done
 done
 # Log Info
