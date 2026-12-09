@@ -331,15 +331,21 @@ TEST_CASE("cufft plans re-bound with set_stream execute on the new stream, also 
             out(host.size(), other);
         HPXFFT_CUDA_CHECK(cudaMemcpyAsync(in_place.data(), host.data(), in_place.bytes(), cudaMemcpyHostToDevice, other));
         HPXFFT_CUDA_CHECK(cudaMemcpyAsync(in.data(), host.data(), in.bytes(), cudaMemcpyHostToDevice, other));
+        // once before the streams are held: loads the kernels (out of place, `in` stays as it is)
+        plan.execute(reinterpret_cast<cufftDoubleComplex *>(in.data()), reinterpret_cast<cufftDoubleComplex *>(out.data()));
+        HPXFFT_CUDA_CHECK(cudaDeviceSynchronize());
+        HPXFFT_CUDA_CHECK(cudaMemsetAsync(out.data(), 0, out.bytes(), other));
         HPXFFT_CUDA_CHECK(cudaStreamSynchronize(other));
-        // the new stream is held back by a host function until the transforms are enqueued: they must wait for it,
-        // the stream of the plan stays idle
+        // The stream the plan was made for is held by a host function until the results were read (at most 30 s, so
+        // that a wrong stream does not hang the test): transforms enqueued there cannot have run by then. The results
+        // are read on a third stream ordered after the new one by an event: they hold the transforms only if those
+        // ran on the new stream.
         std::atomic<bool> release{ false };
         HPXFFT_CUDA_CHECK(cudaLaunchHostFunc(
-            other,
+            planned_on,
             [](void *flag)
             {
-                while (!static_cast<std::atomic<bool> *>(flag)->load())
+                for (int i = 0; i < 30000 && !static_cast<std::atomic<bool> *>(flag)->load(); ++i)
                 {
                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 }
@@ -348,15 +354,29 @@ TEST_CASE("cufft plans re-bound with set_stream execute on the new stream, also 
         auto *z = reinterpret_cast<cufftDoubleComplex *>(in_place.data());
         plan.execute(z, z);
         plan.execute(reinterpret_cast<cufftDoubleComplex *>(in.data()), reinterpret_cast<cufftDoubleComplex *>(out.data()));
-        CHECK(cudaStreamQuery(planned_on) == cudaSuccess);
-        CHECK(cudaStreamQuery(other) == cudaErrorNotReady);
-        release.store(true);
-        std::vector<double> r_in_place(host.size()), r_in(host.size()), r_out(host.size());
+        cudaEvent_t queued;
+        HPXFFT_CUDA_CHECK(cudaEventCreateWithFlags(&queued, cudaEventDisableTiming));
+        HPXFFT_CUDA_CHECK(cudaEventRecord(queued, other));
+        cudaStream_t reader;
+        HPXFFT_CUDA_CHECK(cudaStreamCreateWithFlags(&reader, cudaStreamNonBlocking));
+        HPXFFT_CUDA_CHECK(cudaStreamWaitEvent(reader, queued, 0));
+        // page-locked: the copies need no staging
+        double *pinned = nullptr;
+        HPXFFT_CUDA_CHECK(cudaMallocHost(&pinned, 3 * in.bytes()));
+        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(pinned, in_place.data(), in_place.bytes(), cudaMemcpyDeviceToHost, reader));
+        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(pinned + host.size(), in.data(), in.bytes(), cudaMemcpyDeviceToHost, reader));
         HPXFFT_CUDA_CHECK(
-            cudaMemcpyAsync(r_in_place.data(), in_place.data(), in_place.bytes(), cudaMemcpyDeviceToHost, other));
-        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(r_in.data(), in.data(), in.bytes(), cudaMemcpyDeviceToHost, other));
-        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(r_out.data(), out.data(), out.bytes(), cudaMemcpyDeviceToHost, other));
-        HPXFFT_CUDA_CHECK(cudaStreamSynchronize(other));
+            cudaMemcpyAsync(pinned + 2 * host.size(), out.data(), out.bytes(), cudaMemcpyDeviceToHost, reader));
+        HPXFFT_CUDA_CHECK(cudaStreamSynchronize(reader));
+        // the stream of the plan is still held: nothing of the transforms could run there
+        CHECK(cudaStreamQuery(planned_on) == cudaErrorNotReady);
+        release.store(true);
+        HPXFFT_CUDA_CHECK(cudaStreamSynchronize(planned_on));
+        const std::vector<double> r_in_place(pinned, pinned + host.size()),
+            r_in(pinned + host.size(), pinned + 2 * host.size()), r_out(pinned + 2 * host.size(), pinned + 3 * host.size());
+        HPXFFT_CUDA_CHECK(cudaFreeHost(pinned));
+        HPXFFT_CUDA_CHECK(cudaStreamDestroy(reader));
+        HPXFFT_CUDA_CHECK(cudaEventDestroy(queued));
         // naive DFT of every row
         std::vector<double> expected(host.size());
         for (int r = 0; r < rows; ++r)
