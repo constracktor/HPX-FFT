@@ -79,10 +79,7 @@ Host copies: the `vector_2d` / `vector_3d` buffers are ordinary (pageable) memor
 worker thread and runs at about half the PCIe bandwidth. The distributed classes and the 3D shared loop page-lock them
 (`cudaHostRegister`) for the copies of a transform and unlock them before it returns (also on an exception; if the
 registration fails the copies stay pageable), and the distributed classes write a non-transposed result into the input
-buffer, whose pages are mapped already. On an A100 PCIe (`spike/pinned_copy.cu`, 512 MiB) H2D takes 27 ms instead of
-48 ms, D2H 27 ms instead of 55 ms into a used and 126 ms into a new buffer, registering and unregistering 17 ms; 2D
-32768^2 on two A100 (one node, mailbox) takes 0.82 - 0.88 s per transform instead of 1.45 - 2.3 s (host copies
-included). The asynchronous `upload()` / `download()` of the 2D shared loop keep pageable copies.
+buffer, whose pages are mapped already (`spike/pinned_copy.cu` compares pageable, registered and staged copies). The asynchronous `upload()` / `download()` of the 2D shared loop keep pageable copies.
 
 HPX has no GPU specific collectives. What it has since HPX master (2.1) is the serialization of
 `hpx::thrust::device_vector` (parcels carry device memory: directly with a CUDA-aware MPI parcelport or a device
@@ -90,8 +87,7 @@ conduit, otherwise staged through pinned host memory by HPX itself). The distrib
 
 - `mailbox` (recommended, default of the examples): every locality sends one block to each other locality with a plain action that deposits the
   block (a `device_vector` argument) in a mailbox of the destination, and unpacks each block as soon as it arrives, on a stream of its own, so unpacking
-  overlaps the transfers of the other blocks. It works for any number of localities. In steady state it is 10 - 20% faster than `p2p` (HPX does not copy the
-  received row).
+  overlaps the transfers of the other blocks. It works for any number of localities. Unlike `p2p` it does not copy the received row.
 - `p2p`: the same with a channel communicator (`hpx::collectives::set` / `get` of a `device_vector`); `get` copies the received row. Works with the plain
   collectives API, no action registration.
 - `all_to_all`: `hpx::collectives::all_to_all` with device rows and a pairwise threshold of 0, for comparison (slowest of the three). HPX routes an all_to_all of
@@ -121,23 +117,19 @@ hpx package describe that setup.
   `hpxfft_distributed_loop_gpu_2d` and `hpxfft_distributed_loop_gpu_3d_slab` (`--run=mailbox|p2p|all_to_all --device=<n> --repeat=<n>`), and
   the plain cuFFT reference `examples/cufft/cufft_2d.cu`. Start one locality per GPU, e.g.
   `srun --mpi=pmix -n 4 --gpus-per-task=1 --gpu-bind=single:1 hpxfft_distributed_loop_gpu_2d --nx=16384 --ny=16384`.
-  Transports: `--hpx:ini=hpx.parcel.mpi.device_memory=1|0`, `--hpx:ini=hpx.parcel.device_conduit=ucx|nccl`. On 4 A100
-  (NVLink) the CUDA-aware MPI parcelport and the UCX conduit move 128 MiB rows at 33-66 GB/s per GPU against 2-3 GB/s with
-  HPX's host staging, and the full 2D 16384^2 transform is 3.5-4x faster (numbers and the build of a CUDA-aware Open MPI/UCX
-  in `spike/README.md`; the NCCL conduit reaches 107-137 GB/s in the exchange benchmark, but creates its communicators on
-  first use, which dominates a single transform).
+  Transports: `--hpx:ini=hpx.parcel.mpi.device_memory=1|0`, `--hpx:ini=hpx.parcel.device_conduit=ucx|nccl`. The NCCL conduit creates its
+  communicators on first use, which dominates a single transform; use `--repeat` to measure the steady state.
 - Tests: `ctest -L gpu` (they skip themselves without a CUDA device); the multi-locality ones are
   `gpu_dist_*` (run on 1 to 4 localities, sharing the GPUs of the node if it has fewer).
 - Benchmarks: `benchmark/gpu_benchmark.sh shared` and `gpu_benchmark.sh strong|weak mailbox|p2p|all_to_all
   mpi_device|mpi_staged|tcp|ucx|nccl` (environment `PARTITION`, `GPUS_PER_NODE`, `BASE_POW`, `GPU_POW`).
-- cuFFTMp (2D and 3D r2c) as the distributed GPU reference: `examples/cufft/cufftmp_2d.cu`, results in `spike/README.md`.
-- Strong and weak scaling plots against CPU HPX-FFT and FFTW MPI (`spike/scaling/scaling_16384.png`, `scaling_weak_8192.png`; tables and caveats in `spike/README.md`).
+- cuFFTMp (2D and 3D r2c) as the distributed GPU reference: `examples/cufft/cufftmp_2d.cu`,.
 - `spike/dv_exchange.cu` measures the exchange of `device_vector` rows between localities (bandwidth, content, device of
   the received memory) for the per-peer channel and for `all_to_all`.
 
 Limitations: double precision only; the scatter and agas variants have no GPU version; `all_to_all` needs at least three
 localities (per direction for the pencil), below that HPX routes it through a root; `srun --mpi=pmix` fails on anvil
-with the Open MPI of the spack view (PMIx munge plugin missing; it works on the toranj nodes with Open MPI 5.0.8, see `spike/README.md`; 5.0.5 fails over two nodes): start the localities as plain processes (TCP
+with the Open MPI of the spack view (PMIx munge plugin missing; it works on the toranj nodes with Open MPI 5.0.8; 5.0.5 fails over two nodes): start the localities as plain processes (TCP
 parcelport, `CUDA_VISIBLE_DEVICES` per locality) as `test/gpu/run_gpu_localities.sh` does, or set `LAUNCHER=local` for
 the benchmark scripts. Every locality must see exactly one GPU (`--gpu-bind=single:1` or `CUDA_VISIBLE_DEVICES`): HPX
 allocates received device rows on the GPU that is current on its threads, and the classes copy a row that landed on
