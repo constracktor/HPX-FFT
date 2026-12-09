@@ -548,7 +548,7 @@ add_gpu_distributed_test(
 # every locality; mailbox: the transform failed, the object works again after a
 # new initialize; p2p: nothing was sent, the object stays usable): too small for
 # the transposed block, managed memory, memory of another GPU (needs two visible
-# GPUs, passes without the check on one)
+# GPUs, skipped with one)
 add_gpu_distributed_test(
   gpu_dev_2d_L2_40x37_reject_capacity
   test_distributed_gpu_device
@@ -752,7 +752,7 @@ endforeach()
 # every locality; mailbox: the object works again after a new initialize, p2p:
 # it stays usable, see the 2D cases): too small for the transposed block (larger
 # than the input on the first localities with these sizes), managed memory,
-# memory of another GPU (needs two visible GPUs, passes without the check on
+# memory of another GPU (needs two visible GPUs, skipped with
 # one)
 foreach(case "slab;2;12x13x10;--nx=12;--ny=13;--nz=10"
              "pencil;4;12x12x13;--nx=12;--ny=12;--nz=13")

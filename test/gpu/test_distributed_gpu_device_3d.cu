@@ -43,6 +43,8 @@
 namespace
 {
 constexpr double kPad = 1.0e6;
+// the case cannot run on this machine: the process exits with 4 (the launcher and ctest: skipped)
+bool skipped = false;
 
 __global__ void copy_kernel(const double *in, double *out, std::size_t n)
 {
@@ -486,7 +488,7 @@ std::string run_case(hpx::program_options::variables_map &vm, bool &ok)
         if (mode == "wrong_device" && ndev < 2)
         {
             what = "skipped: one visible device (HPXFFT_TEST_ALL_GPUS=1 on a node with two GPUs)";
-            ok = true;
+            skipped = true;
         }
         else
         {
@@ -641,7 +643,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
         what = std::string("exception: ") + e.what();
     }
     std::printf("%s locality %zu gpu3d_device %s %zux%zux%zu run=%s transposed=%d mode=%s %s\n",
-                ok ? "PASS" : "FAIL",
+                skipped ? "SKIP" : ok ? "PASS" : "FAIL",
                 me,
                 dim.c_str(),
                 vm["nx"].as<std::size_t>(),
@@ -675,5 +677,6 @@ int main(int argc, char **argv)
     p.desc_cmdline = desc;
     // run hpx_main on every locality
     p.cfg = { "hpx.run_hpx_main!=1" };
-    return hpx::init(hpx_main, argc, argv, p);
+    const int rc = hpx::init(hpx_main, argc, argv, p);
+    return rc == 0 && skipped ? 4 : rc;
 }

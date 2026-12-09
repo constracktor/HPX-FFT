@@ -5,7 +5,8 @@
 # has no CUDA device. If CUDA_VISIBLE_DEVICES is already set (e.g. by Slurm to the GPUs of the job), locality i gets the
 # (i modulo count)-th entry of that list instead, so that only the GPUs allocated to the job are used. With
 # HPXFFT_TEST_ALL_GPUS=1 every locality sees all GPUs it was given (the classes must then keep their device current on
-# every worker thread they run on). Usage: run_gpu_localities.sh <localities> <exe> [args...]
+# every worker thread they run on). A program that cannot run its case on this machine exits with 4; if every
+# locality does, so does this script (ctest: skipped). Usage: run_gpu_localities.sh <localities> <exe> [args...]
 ngpu=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU')
 if [ "$ngpu" -eq 0 ]; then
     echo "no CUDA device"
@@ -39,10 +40,25 @@ for ((i = 0; i < n; i++)); do
     pids+=($!)
 done
 rc=0
+skipped=0
 for pid in "${pids[@]}"; do
-    wait "$pid" || rc=1
+    wait "$pid"
+    case $? in
+        0) ;;
+        4) skipped=$((skipped + 1)) ;;
+        *) rc=1 ;;
+    esac
 done
 cat "$out"
+# a locality that cannot run its case exits with 4: the case is skipped if every locality skipped it
+if [ "$skipped" -eq "$n" ]; then
+    echo "run_gpu_localities: skipped on every locality"
+    exit 4
+fi
+if [ "$skipped" -ne 0 ]; then
+    echo "run_gpu_localities: skipped on $skipped of $n localities only"
+    rc=1
+fi
 passes=$(grep -c '^PASS' "$out")
 if [ "$passes" -ne "$n" ]; then
     echo "run_gpu_localities: expected $n PASS lines, found $passes"
