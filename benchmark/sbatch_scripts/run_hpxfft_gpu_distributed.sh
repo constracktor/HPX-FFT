@@ -18,7 +18,8 @@
 # work (anvil: the PMIx of the spack Open MPI misses its munge plugin). Run it inside an allocation of that node. It
 # needs transport tcp: any other one is an error.
 # The transport is recorded in the runtime file (column transport, --transport_label). EXTRA_ARGUMENTS: further
-# arguments of the program (e.g. --nz for the 3D examples).
+# arguments of the program (e.g. --nz for the 3D examples). SQUARE_LOCALITIES_ONLY=1: skip the numbers of GPUs that are
+# not square (the pencil decomposition).
 
 pwd; hostname; date
 SCALING=$2
@@ -71,6 +72,14 @@ do
         NX=$((BASE_SIZE * i))
     else
         NX=$BASE_SIZE
+    fi
+    if [ "${SQUARE_LOCALITIES_ONLY:-0}" == "1" ]; then
+        q=1
+        while (( (q + 1) * (q + 1) <= i )); do q=$((q + 1)); done
+        if (( q * q != i )); then
+            echo "Skipping $i localities: not a square number"
+            continue
+        fi
     fi
     ARGUMENTS="--nx=$NX --ny=$BASE_SIZE ${EXTRA_ARGUMENTS:-} --run=$FLAG --transport_label=$TRANSPORT"
     for (( j=0; j<LOOP; j++ ))

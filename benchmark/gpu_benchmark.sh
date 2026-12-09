@@ -12,7 +12,8 @@
 # Environment: PARTITION (default DGX-A100), GPUS_PER_NODE (default 4), BASE_POW (strong: size 2^BASE_POW, default 14;
 # 9 for 3D), GPU_POW (largest number of GPUs 2^n, default 2), EXAMPLES_BUILD (build directory of the GPU examples), DIM
 # (2d, default, or slab / pencil for the distributed 3D classes on 2^BASE_POW cubes; the pencil runs only on square
-# numbers of GPUs, the other counts end with a message)
+# numbers of GPUs, the other counts are skipped; ignored by shared), REPEAT (transforms per run of the device-resident
+# examples, --repeat, default 10). Unknown options are an error.
 ################################################################################
 # Config
 ################################################################################
@@ -20,28 +21,71 @@ TOP_DIR=$(pwd)
 EXAMPLES_BUILD=${EXAMPLES_BUILD:-$TOP_DIR/examples/hpxfft/build_gpu}
 PARTITION=${PARTITION:-DGX-A100}
 GPUS_PER_NODE=${GPUS_PER_NODE:-4}
-DIM=${DIM:-2d}
-if [ "$DIM" == "2d" ]; then
-    BASE_POW=${BASE_POW:-14}
-    PROGRAM=hpxfft_distributed_loop_gpu_2d
-    SCALING_SUFFIX=""
-else
-    BASE_POW=${BASE_POW:-9}
-    PROGRAM=hpxfft_distributed_loop_gpu_3d_$DIM
-    SCALING_SUFFIX="_3d_$DIM"
-    # nz of the cube (the run script sets nx and ny)
-    export EXTRA_ARGUMENTS="--nz=$((2**BASE_POW))"
-fi
 GPU_POW=${GPU_POW:-2}
 LOOP=${LOOP:-10}
+# transforms per run of a device-resident example (--repeat): the steady state, not the first transform
+REPEAT=${REPEAT:-10}
 SCALING=$1
-DEVICE_SUFFIX=""
-if [ "$4" == "--device_resident" ]; then
-    DEVICE_SUFFIX="_device"
-fi
+USAGE="Usage: gpu_benchmark.sh shared | strong/weak mailbox/p2p/all_to_all mpi_device/mpi_staged/tcp/ucx/nccl [--device_resident]"
 if [ -z "$SCALING" ]; then
-    echo "Usage: gpu_benchmark.sh shared | strong/weak mailbox/p2p/all_to_all mpi_device/mpi_staged/tcp/ucx/nccl"
+    echo "$USAGE"
     exit 1
+fi
+DEVICE_SUFFIX=""
+if [ "$SCALING" == "shared" ]; then
+    # shared: one GPU, 2D host API only
+    if [ $# -gt 1 ]; then
+        echo "shared takes no further arguments (got: ${*:2})"
+        echo "$USAGE"
+        exit 1
+    fi
+    [ -n "${DIM:-}" ] && [ "$DIM" != "2d" ] && echo "shared: DIM=$DIM ignored (2D shared loop only)"
+elif [ "$SCALING" == "strong" ] || [ "$SCALING" == "weak" ]; then
+    case "${4:-}" in
+        "") ;;
+        --device_resident) DEVICE_SUFFIX="_device" ;;
+        *) echo "unknown option '$4'"; echo "$USAGE"; exit 1 ;;
+    esac
+    if [ $# -gt 4 ]; then
+        echo "too many arguments (got: ${*:5})"
+        echo "$USAGE"
+        exit 1
+    fi
+else
+    echo "unknown benchmark '$SCALING'"
+    echo "$USAGE"
+    exit 1
+fi
+DIM=${DIM:-2d}
+# further arguments of the program: only what this script sets (no EXTRA_ARGUMENTS of the caller's environment)
+EXTRA_ARGUMENTS=""
+case "$DIM" in
+    2d)
+        BASE_POW=${BASE_POW:-14}
+        PROGRAM=hpxfft_distributed_loop_gpu_2d
+        SCALING_SUFFIX=""
+        ;;
+    slab | pencil)
+        BASE_POW=${BASE_POW:-9}
+        PROGRAM=hpxfft_distributed_loop_gpu_3d_$DIM
+        SCALING_SUFFIX="_3d_$DIM"
+        # nz of the cube (the run script sets nx and ny)
+        EXTRA_ARGUMENTS="--nz=$((2**BASE_POW))"
+        ;;
+    *)
+        echo "DIM must be 2d, slab or pencil (got: $DIM)"
+        exit 1
+        ;;
+esac
+if [ -n "$DEVICE_SUFFIX" ]; then
+    EXTRA_ARGUMENTS="$EXTRA_ARGUMENTS --repeat=$REPEAT"
+fi
+export EXTRA_ARGUMENTS
+# the pencil runs only on square numbers of GPUs: the run script skips the other counts
+if [ "$DIM" == "pencil" ]; then
+    export SQUARE_LOCALITIES_ONLY=1
+else
+    export SQUARE_LOCALITIES_ONLY=0
 fi
 SCRIPT_DIR=$TOP_DIR/benchmark/sbatch_scripts
 RESULT_DIR=$TOP_DIR/gpu_benchmark_on_$PARTITION
