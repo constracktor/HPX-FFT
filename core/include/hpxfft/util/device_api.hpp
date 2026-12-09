@@ -44,8 +44,9 @@ class busy_guard
 
 // The checks of the arguments of a device-resident transform, before any communication (std::invalid_argument): the
 // buffer is plain device memory on `device` (not managed, not host memory, not memory of another device), 16 byte
-// aligned (double2) and holds at least `needed` doubles; the stream (if not nullptr) belongs to `device` (checked with
-// CUDA 12.8 or newer). Returns the stream to run on: `stream`, or `internal` for nullptr.
+// aligned (double2) and holds at least `needed` doubles; the stream (if not nullptr) is not cudaStreamPerThread and
+// belongs to `device` (checked with CUDA 12.8 or newer). Returns the stream to run on: `stream`, or `internal` for
+// nullptr.
 inline cudaStream_t check_device_arguments(const double *data,
                                            const std::size_t capacity_doubles,
                                            const std::size_t needed,
@@ -90,6 +91,14 @@ inline cudaStream_t check_device_arguments(const double *data,
     if (stream == nullptr)
     {
         return internal;
+    }
+    if (stream == cudaStreamPerThread)
+    {
+        // the per-thread default stream of the calling OS thread: the call suspends in the exchanges and may resume on
+        // another worker thread, whose per-thread stream is another one (no ordering with the work of the caller)
+        throw std::invalid_argument(what
+                                    + ": cudaStreamPerThread is not supported (the call may resume on another OS "
+                                      "thread): pass a stream created with cudaStreamCreate, or nullptr");
     }
 #if CUDART_VERSION >= 12080
     int stream_device = -1;

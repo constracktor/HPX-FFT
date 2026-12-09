@@ -107,7 +107,8 @@ throws instead of waiting, see Failures below; every object needs a new `initial
 nothing is sent and the object stays usable, but peers that passed their checks wait in their exchange, so pass the
 same kind of buffer on every locality. Stream contract: the transform is ordered
 after the work queued on `stream` before the call (`nullptr`: the internal stream of the object, not the legacy default
-stream), and work queued on `stream` after the call runs after it. The call is collective, runs on an HPX thread,
+stream), and work queued on `stream` after the call runs after it. `cudaStreamPerThread` is rejected
+(`std::invalid_argument`): the call suspends and may resume on another OS thread, whose per-thread stream is another one. The call is collective, runs on an HPX thread,
 suspends in the exchanges and returns once all its work is queued; its future is ready when the stream has passed the
 end of the transform. The caller keeps the buffer alive and leaves it alone until then. Transports that stage device rows
 through the host make HPX copy them with `thrust::copy` on the legacy default stream: work the caller keeps queued

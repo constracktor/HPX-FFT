@@ -76,7 +76,8 @@ struct slab_gpu
     // (cudaMalloc / cudaMallocAsync; managed or host memory, or memory of another device: std::invalid_argument), 16
     // byte aligned, with room for capacity_doubles >= layout().buffer_doubles doubles (std::invalid_argument
     // otherwise), holding the input block of layout(); the result replaces it (layout()). `stream`: the CUDA stream of
-    // the caller (nullptr: the internal stream of the object, not the legacy default stream). The transform is
+    // the caller (nullptr: the internal stream of the object, not the legacy default stream; cudaStreamPerThread:
+    // std::invalid_argument). The transform is
     // ordered after the work already queued on `stream`, and work queued on `stream` after the call is ordered after
     // the transform. Collective (every locality calls it, on an HPX thread, with the same transposed setting): it
     // suspends in the exchanges and returns once all its work is queued; the future is ready when the stream has

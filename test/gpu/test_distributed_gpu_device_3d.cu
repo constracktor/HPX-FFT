@@ -13,7 +13,8 @@
 //                (the exchange epochs; the pencil has two exchanges with an epoch each), the transposed setting
 //                alternating between them
 //   null_stream  nullptr stream while the legacy default stream is held: the internal stream does not wait for it
-//   wrong_device / capacity / managed   rejected with std::invalid_argument (--expect_what in the message) on every
+//   wrong_device / capacity / managed / misaligned (8 bytes past a cudaMalloc base) / per_thread_stream
+//                (cudaStreamPerThread)   rejected with std::invalid_argument (--expect_what in the message) on every
 //                locality; mailbox: the object then refuses transforms until a new initialize, p2p / all_to_all: it
 //                stays usable
 //   fail_after   --fail_locality fails after its exchanges finished (test hook): its peers complete the transform and
@@ -479,7 +480,8 @@ std::string run_case(hpx::program_options::variables_map &vm, bool &ok)
         what = "max_rel_err=" + std::to_string(worst);
         ok = worst < 1e-10;
     }
-    else if (mode == "wrong_device" || mode == "capacity" || mode == "managed")
+    else if (mode == "wrong_device" || mode == "capacity" || mode == "managed" || mode == "misaligned"
+             || mode == "per_thread_stream")
     {
         if (mode == "wrong_device" && ndev < 2)
         {
@@ -499,6 +501,10 @@ std::string run_case(hpx::program_options::variables_map &vm, bool &ok)
                 check(cudaMalloc(&d, capacity * sizeof(double)), "cudaMalloc");
                 capacity -= 2;
             }
+            else if (mode == "misaligned" || mode == "per_thread_stream")
+            {
+                check(cudaMalloc(&d, (capacity + 2) * sizeof(double)), "cudaMalloc");
+            }
             else
             {
                 check(cudaSetDevice((device + 1) % ndev), "cudaSetDevice");
@@ -508,7 +514,11 @@ std::string run_case(hpx::program_options::variables_map &vm, bool &ok)
             bool rejected = false;
             try
             {
-                f.fft_3d_r2c_device(d, capacity).get();
+                // misaligned: 8 bytes past the base of an allocation (aligned for double, not for double2)
+                f.fft_3d_r2c_device(mode == "misaligned" ? d + 1 : d,
+                                    capacity,
+                                    mode == "per_thread_stream" ? cudaStreamPerThread : nullptr)
+                    .get();
                 what = "not rejected";
             }
             catch (const std::invalid_argument &e)

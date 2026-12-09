@@ -582,6 +582,22 @@ add_gpu_distributed_test(
   --expect_what=device)
 set_property(TEST gpu_dev_2d_L2_40x37_reject_wrong_device
              PROPERTY ENVIRONMENT HPXFFT_TEST_ALL_GPUS=1)
+# a buffer 8 bytes past a cudaMalloc base (not 16 byte aligned), the stream
+# cudaStreamPerThread
+foreach(case "misaligned;aligned" "per_thread_stream;cudaStreamPerThread")
+  list(GET case 0 mode)
+  list(GET case 1 expect)
+  add_gpu_distributed_test(
+    gpu_dev_2d_L2_40x37_reject_${mode}
+    test_distributed_gpu_device
+    2
+    --dim=2d
+    --nx=40
+    --ny=37
+    --run=mailbox
+    --mode=${mode}
+    --expect_what=${expect})
+endforeach()
 add_gpu_distributed_test(
   gpu_dev_2d_L2_40x37_p2p_reject_capacity
   test_distributed_gpu_device
@@ -755,6 +771,16 @@ foreach(case "slab;2;12x13x10;--nx=12;--ny=13;--nz=10"
     ${size} --run=mailbox --mode=wrong_device --expect_what=device)
   set_property(TEST gpu_dev_3d_${dim}_L${l}_${size_name}_reject_wrong_device
                PROPERTY ENVIRONMENT HPXFFT_TEST_ALL_GPUS=1)
+endforeach()
+foreach(case "misaligned;aligned" "per_thread_stream;cudaStreamPerThread")
+  list(GET case 0 mode)
+  list(GET case 1 expect)
+  add_gpu_device_3d_test(
+    gpu_dev_3d_slab_L2_12x13x10_reject_${mode} 2 --dim=slab --nx=12 --ny=13
+    --nz=10 --run=mailbox --mode=${mode} --expect_what=${expect})
+  add_gpu_device_3d_test(
+    gpu_dev_3d_pencil_L4_12x12x13_p2p_reject_${mode} 4 --dim=pencil --nx=12
+    --ny=12 --nz=13 --run=p2p --mode=${mode} --expect_what=${expect})
 endforeach()
 add_gpu_device_3d_test(
   gpu_dev_3d_slab_L2_12x13x10_p2p_reject_capacity 2 --dim=slab --nx=12 --ny=13
