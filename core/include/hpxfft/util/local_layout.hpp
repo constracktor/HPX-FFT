@@ -19,7 +19,8 @@ namespace hpxfft::util
 // output dimensions, which the class documents (e.g. (y, z, x) for a transposed 3D output).
 //
 // buffer_doubles: the capacity the buffer needs, the larger of the input and the output block (with uneven splits the
-// output can be larger than the input on the first localities).
+// output can be larger than the input on the first localities), or more if the transform keeps an intermediate block
+// in the buffer (the x pencils of pencil_gpu, see there).
 struct local_layout
 {
     std::size_t in_rows = 0;

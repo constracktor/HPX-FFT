@@ -121,6 +121,9 @@ struct slab_gpu
 // position). The result is in the input layout, or with set_transposed_output(true) in (y_local, z_local, x) with y
 // offset pos_x * n_y_local and z offset local_z_offset(), like the CPU class. Lives in a CUDA translation unit
 // (pencil_gpu.cu).
+//
+// Two ways to use it, as for slab_gpu: the host API (initialize with the data, fft_3d_r2c) and the device-resident API
+// (initialize with the shape, any number of fft_3d_r2c_device on a device buffer of the caller).
 struct pencil_gpu
 {
   public:
@@ -133,7 +136,8 @@ struct pencil_gpu
     pencil_gpu(const pencil_gpu &) = delete;
     pencil_gpu &operator=(const pencil_gpu &) = delete;
 
-    // COMM_FLAG: "p2p" or "all_to_all" (the latter only for q >= 3, i.e. 9 or more localities). The number of
+    // COMM_FLAG: "p2p", "mailbox" or "all_to_all" (the latter only for q >= 3, i.e. 9 or more localities); see
+    // slab_gpu. The number of
     // localities must be a square number. Collective.
     void initialize(vector_3d values_vec,
                     const std::string COMM_FLAG,
@@ -141,10 +145,39 @@ struct pencil_gpu
                     const std::size_t nz = 0,
                     const int device = -1);
 
+    // Shape-only initialize for the device-resident API: the global size nx x ny x nz (real values) on P = q * q
+    // localities, nx and ny divisible by q, nz / 2 + 1 at least q; the flags and the device as above. Makes the plans,
+    // the scratch buffer (n_x_local x local_z_count() x ny complex values) and the two exchanges, no buffer for the
+    // data. Collective.
+    void initialize(std::size_t nx,
+                    std::size_t ny,
+                    std::size_t nz,
+                    std::string COMM_FLAG,
+                    std::string PLAN_FLAG,
+                    int device = -1);
+
     // Host in, host out; one transform per initialize. Collective.
     vector_3d fft_3d_r2c();
 
-    // Skip the two exchanges back to the original layout. Call it before initialize.
+    // The block of this locality in the buffer of fft_3d_r2c_device, for the current set_transposed_output; valid
+    // after either initialize. Input: the pencil, in_n0 = n_x_local x in_n1 = n_y_local padded rows of
+    // 2 * (nz / 2 + 1) doubles, offsets (pos_x * n_x_local, pos_y * n_y_local). Output: n_x_local x n_y_local x
+    // (nz / 2 + 1) complex values (x, y, z) with the offsets of the input (and 0 in z), like the host API; or,
+    // transposed, n_y_local x local_z_count() x nx complex values in the layout (y_local, z_local, x), offsets
+    // (local_y_offset(), local_z_offset(), 0). buffer_doubles is the capacity the buffer needs: the larger of the
+    // input and the x pencils (n_y_local x local_z_count() x nx complex values, the transposed output), which pass
+    // through the buffer also for the natural output (with uneven z blocks more than the input on the first
+    // localities of a group).
+    hpxfft::util::local_layout layout() const;
+
+    // Device-resident forward transform in place on `data`: the contract of slab_gpu::fft_3d_r2c_device (device
+    // memory of the object's device, 16 byte aligned, capacity_doubles >= layout().buffer_doubles, holding the input
+    // block of layout(); the result replaces it; nullptr stream: the internal stream; collective, one transform at a
+    // time per object, any number per initialize; after a failure initialize again; get_measurement is not updated).
+    hpx::future<void> fft_3d_r2c_device(double *data, std::size_t capacity_doubles, CUstream_st *stream = nullptr);
+
+    // Skip the two exchanges back to the original layout. Host API: call it before initialize. Device-resident API:
+    // every fft_3d_r2c_device uses the current setting (layout() describes it).
     void set_transposed_output(bool transposed_out) { transposed_out_ = transposed_out; }
 
     // Benchmarking aid (call before initialize): after the upload of the input every locality waits in a barrier before the transform
@@ -153,17 +186,19 @@ struct pencil_gpu
     // (included in "total"): the transform without the copies is total - h2d - d2h - sync.
     void set_synchronize_after_upload(bool synchronize) { synchronize_after_upload_ = synchronize; }
 
-    // keys: plan, plan_flops, h2d, first_fftw (z), first_comm, second_fftw (y), second_comm, third_fftw (x),
+    // Timings of the last host API transform (fft_3d_r2c). keys: plan, plan_flops, h2d, first_fftw (z), first_comm, second_fftw (y), second_comm, third_fftw (x),
     // third_comm, fourth_comm (the two exchanges back, 0 with transposed output), d2h, total
     real get_measurement(const std::string &name) const;
 
-    // blocks of the transposed output (y_local, z_local, x): valid after initialize
+    // blocks of the transposed output (y_local, z_local, x): valid after either initialize
     std::size_t local_z_count() const;
     std::size_t local_z_offset() const;
     std::size_t local_y_count() const;
     std::size_t local_y_offset() const;
 
   private:
+    vector_3d host_transform();
+
     struct impl;
     std::unique_ptr<impl> impl_;
     bool transposed_out_ = false;
