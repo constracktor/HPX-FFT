@@ -7,6 +7,7 @@
 #include "../../../include/hpxfft/util/comm_flag.hpp"
 #include "../../../include/hpxfft/util/cuda_polling.hpp"
 #include "../../../include/hpxfft/util/cuda_stream.hpp"
+#include "../../../include/hpxfft/util/device_api.hpp"
 #include "../../../include/hpxfft/util/device_buffer.hpp"
 #include "../../../include/hpxfft/util/device_exchange.hpp"
 #include "../../../include/hpxfft/util/gpu_kernels.hpp"
@@ -107,30 +108,6 @@ struct hpxfft::fft2D::distributed::loop_gpu::impl
     comm_times run(double2 *buf, cudaStream_t s, bool transposed);
 };
 
-// one transform at a time per object
-namespace
-{
-struct busy_guard
-{
-    explicit busy_guard(std::atomic<bool> &busy, const char *what) :
-        busy_(busy)
-    {
-        if (busy_.exchange(true))
-        {
-            throw std::logic_error(std::string(what) + ": another transform of this object is running");
-        }
-    }
-
-    busy_guard(const busy_guard &) = delete;
-    busy_guard &operator=(const busy_guard &) = delete;
-
-    ~busy_guard() { busy_.store(false); }
-
-  private:
-    std::atomic<bool> &busy_;
-};
-}  // namespace
-
 hpxfft::fft2D::distributed::loop_gpu::loop_gpu() :
     impl_(std::make_unique<impl>())
 { }
@@ -159,6 +136,8 @@ hpxfft::util::local_layout hpxfft::fft2D::distributed::loop_gpu::layout() const
     l.in_rows = m.n_x_local;
     l.in_row_len = 2 * m.dim_c_y;
     l.in_offset = m.this_locality * m.n_x_local;
+    l.in_n0 = m.n_x_local;
+    l.in_n1 = 1;
     l.transposed = transposed_out_;
     l.out_n0 = transposed_out_ ? m.n_y_local : m.n_x_local;
     l.out_n1 = transposed_out_ ? m.dim_c_x : m.dim_c_y;
@@ -445,7 +424,7 @@ hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop
 {
     impl &m = *impl_;
     // rejections of the call itself leave the object (and a transform that runs) alone
-    const busy_guard busy(m.busy, "fft_2d_r2c of the 2D GPU loop");
+    const hpxfft::util::busy_guard busy(m.busy, "fft_2d_r2c of the 2D GPU loop");
     hpxfft::util::begin_transform(m.ready, "fft_2d_r2c of the 2D GPU loop");
     try
     {
@@ -535,66 +514,14 @@ hpx::future<void> hpxfft::fft2D::distributed::loop_gpu::fft_2d_r2c_device(
 {
     impl &m = *impl_;
     constexpr const char *what = "fft_2d_r2c_device of the 2D GPU loop";
-    if (!m.initialized)
-    {
-        throw std::logic_error(std::string(what) + " needs a successful initialize: call initialize first");
-    }
-    if (m.broken)
-    {
-        throw std::logic_error(std::string(what) + ": a previous transform failed, initialize again");
-    }
-    const busy_guard busy(m.busy, what);
+    hpxfft::util::check_device_state(m.initialized, m.broken, what);
+    const hpxfft::util::busy_guard busy(m.busy, what);
     // the device is current while this call works; it is set again after every suspension (see run)
     const hpxfft::util::device_guard device(m.device);
     // the arguments are checked before any communication (pass the same kind of buffer on every locality: peers of
     // a locality that rejects its arguments wait in their exchange)
-    if (data == nullptr)
-    {
-        throw std::invalid_argument(std::string(what) + ": the buffer is a null pointer");
-    }
-    if (reinterpret_cast<std::uintptr_t>(data) % alignof(double2) != 0)
-    {
-        throw std::invalid_argument(std::string(what) + ": the buffer is not 16 byte aligned (double2)");
-    }
-    const std::size_t needed = layout().buffer_doubles;
-    if (capacity_doubles < needed)
-    {
-        throw std::invalid_argument(std::string(what) + ": the capacity of the buffer (" + std::to_string(capacity_doubles)
-                                    + " doubles) is smaller than layout().buffer_doubles ("
-                                    + std::to_string(needed) + ")");
-    }
-    cudaPointerAttributes attr;
-    if (cudaPointerGetAttributes(&attr, data) != cudaSuccess)
-    {
-        (void) cudaGetLastError();
-        throw std::invalid_argument(std::string(what) + ": the buffer is not memory known to CUDA");
-    }
-    if (attr.type == cudaMemoryTypeManaged)
-    {
-        throw std::invalid_argument(std::string(what) + ": the buffer is managed memory (plain device memory needed)");
-    }
-    if (attr.type != cudaMemoryTypeDevice)
-    {
-        throw std::invalid_argument(std::string(what) + ": the buffer is not device memory");
-    }
-    if (attr.device != m.device)
-    {
-        throw std::invalid_argument(std::string(what) + ": the buffer is on device " + std::to_string(attr.device)
-                                    + ", the transform runs on device " + std::to_string(m.device));
-    }
-    cudaStream_t s = stream != nullptr ? stream : m.stream.get();
-#if CUDART_VERSION >= 12080
-    if (stream != nullptr)
-    {
-        int stream_device = -1;
-        if (cudaStreamGetDevice(s, &stream_device) != cudaSuccess || stream_device != m.device)
-        {
-            (void) cudaGetLastError();
-            throw std::invalid_argument(std::string(what) + ": the stream does not belong to device "
-                                        + std::to_string(m.device));
-        }
-    }
-#endif
+    cudaStream_t s = hpxfft::util::check_device_arguments(
+        data, capacity_doubles, layout().buffer_doubles, m.device, stream, m.stream.get(), what);
     try
     {
         m.run(reinterpret_cast<double2 *>(data), s, transposed_out_);
