@@ -6,11 +6,13 @@
 #include <hpx/serialization.hpp>
 #include <stdexcept>
 #include <utility>
+#include "buffer_pool.hpp"
 
 namespace hpxfft::util
 {
 
-// Owns its buffer (allocated with new T[], freed in the destructor). A moved-from vector is empty: size 0, no buffer
+// Owns its buffer (freed in the destructor; large buffers are recycled by buffer_pool.hpp). A moved-from vector is
+// empty: size 0, no buffer
 // and both dimensions 0.
 template <typename T>
 struct vector_2d
@@ -104,7 +106,7 @@ struct vector_2d
         }
         // read into a new object first: *this stays unchanged if this throws
         vector_2d<T> tmp;
-        tmp.values_ = size > 0 ? new T[size] : nullptr;
+        tmp.values_ = detail::buffer_alloc<T>(size);
         tmp.size_ = size;
         tmp.n_row_ = n_row;
         tmp.n_col_ = n_col;
@@ -132,7 +134,7 @@ inline vector_2d<T>::vector_2d(std::size_t n_row, std::size_t n_col) :
     n_col_(n_col)
 {
     // value-initialized (zero for arithmetic T)
-    values_ = new T[size_]();
+    values_ = detail::buffer_alloc_zeroed<T>(size_);
 }
 
 template <typename T>
@@ -142,7 +144,7 @@ inline vector_2d<T>::vector_2d(std::size_t n_row, std::size_t n_col, uninitializ
     n_row_(n_row),
     n_col_(n_col)
 {
-    values_ = size_ > 0 ? new T[size_] : nullptr;
+    values_ = detail::buffer_alloc<T>(size_);
 }
 
 template <typename T>
@@ -152,7 +154,7 @@ inline vector_2d<T>::vector_2d(std::size_t n_row, std::size_t n_col, const T &v)
     n_row_(n_row),
     n_col_(n_col)
 {
-    values_ = new T[size_];
+    values_ = detail::buffer_alloc<T>(size_);
     std::fill(begin(), end(), v);
 }
 
@@ -166,7 +168,7 @@ inline vector_2d<T>::vector_2d(const vector_2d<T> &src) :
 {
     if (size_ > 0)
     {
-        values_ = new T[size_];
+        values_ = detail::buffer_alloc<T>(size_);
         std::copy(src.begin(), src.end(), values_);
     }
 }
@@ -182,7 +184,7 @@ inline vector_2d<T>::vector_2d(vector_2d<T> &&mv) noexcept :
 template <typename T>
 inline vector_2d<T>::~vector_2d()
 {
-    delete[] values_;
+    detail::buffer_free(values_, size_);
 }
 
 template <typename T>
@@ -202,7 +204,7 @@ inline vector_2d<T> &vector_2d<T>::operator=(vector_2d<T> &&mv) noexcept
 {
     if (this != &mv)
     {
-        delete[] values_;
+        detail::buffer_free(values_, size_);
         values_ = std::exchange(mv.values_, nullptr);
         size_ = std::exchange(mv.size_, 0);
         n_row_ = std::exchange(mv.n_row_, 0);
