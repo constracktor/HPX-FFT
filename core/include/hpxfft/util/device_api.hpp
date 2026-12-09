@@ -190,6 +190,10 @@ hpx::future<void> device_transform(std::atomic<bool> &busy,
         // acquired before the transform, after which only the future itself is made
         auto polling = std::make_shared<cuda_polling>(cuda_polling::acquire());
         run(stream);
+        if (testing::take_injected_failure_after_exchange())
+        {
+            throw std::runtime_error("injected failure after the exchange");
+        }
         return (*exchanges.begin())
             ->stream_future(stream)
             .then([polling](hpx::future<void> &&done) { done.get(); });

@@ -131,8 +131,9 @@ conduit, otherwise staged through pinned host memory by HPX itself). The distrib
 - `all_to_all`: `hpx::collectives::all_to_all` with device rows and a pairwise threshold of 0, for comparison (slowest of the three). HPX routes an all_to_all of
   fewer than three sites through a root, so it is only accepted for three or more localities.
 
-Failures: if the transform throws on one locality (a CUDA or allocation error, also before its rows are sent), the
-`mailbox` exchange sends a failure marker to the peers of that locality; their receives then throw a
+Failures: if the transform throws on one locality (a CUDA or allocation error, also before its rows are sent or after
+its exchanges finished), the `mailbox` exchange sends a failure marker to the peers of that locality (once per
+`initialize`: a marker does not invalidate rows already sent, a peer that completed the transform fails its next one); their receives then throw a
 `std::runtime_error` naming the failed locality and its error, they fail in turn and tell their own peers (the other
 group of the pencil), so every locality ends the transform with an error. `p2p` and `all_to_all` have no such side
 channel: the peers of a locality that failed before sending wait forever in their `get` / `all_to_all`, as does every

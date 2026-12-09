@@ -13,10 +13,13 @@
 //   wrong_device / capacity / managed   rejected with std::invalid_argument (--expect_what in the message) on every
 //                locality; mailbox: the object then refuses transforms until a new initialize, p2p / all_to_all: it
 //                stays usable
+//   fail_after   --fail_locality fails after its exchanges finished (test hook): its peers complete the transform and
+//                end the next one with its error (mailbox: failure markers sent after finish) in bounded time
 //   reject_one   only --fail_locality rejects its buffer (too small): its peers end their transform with an error
 //                naming it (mailbox: failure markers) in bounded time; then all initialize again
 #include "../../core/include/hpxfft/2D/distributed/loop_gpu.hpp"
 #include "../../core/include/hpxfft/util/blocks.hpp"
+#include "../../core/include/hpxfft/util/fault_injection.hpp"
 #include "../common/reference_dft.hpp"
 #include <algorithm>
 #include <atomic>
@@ -430,6 +433,53 @@ int hpx_main(hpx::program_options::variables_map &vm)
                 }
             }
         }
+        else if (mode == "fail_after")
+        {
+            // locality fail_locality fails after its exchanges finished (test hook): its peers completed this transform
+            // and must not wait for it in the next one (mailbox: they throw with its message, in bounded time)
+            const bool failing = static_cast<long>(me) == vm["fail_locality"].as<long>();
+            double *d = make_buffer(l, ny, l.buffer_doubles);
+            if (failing)
+            {
+                hpxfft::util::testing::inject_failure_after_exchange();
+            }
+            bool first_ok = false;
+            try
+            {
+                f.fft_2d_r2c_device(d, l.buffer_doubles).get();
+                const double err = max_error(l, output_of(l, d), ref, nx);
+                what = "first: max_rel_err=" + std::to_string(err);
+                first_ok = !failing && err < 1e-10;
+            }
+            catch (const std::runtime_error &e)
+            {
+                what = std::string("first: ") + e.what();
+                first_ok = failing && what.find("injected failure after the exchange") != std::string::npos;
+            }
+            upload(d, input_block(l, ny));
+            const auto start = std::chrono::steady_clock::now();
+            bool second_ok = false;
+            try
+            {
+                f.fft_2d_r2c_device(d, l.buffer_doubles).get();
+                what += ", second: no exception";
+            }
+            catch (const std::logic_error &e)
+            {
+                // the failed object refuses (std::logic_error, not std::runtime_error)
+                what += std::string(", second: ") + e.what();
+                second_ok = failing && what.find("initialize again") != std::string::npos;
+            }
+            catch (const std::runtime_error &e)
+            {
+                what += std::string(", second: ") + e.what();
+                second_ok = !failing && what.find("injected failure after the exchange") != std::string::npos;
+            }
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            check(cudaFree(d), "cudaFree");
+            what += " seconds=" + std::to_string(seconds);
+            ok = first_ok && second_ok && seconds < 60.0;
+        }
         else if (mode == "reject_one")
         {
             // only locality fail_locality passes a buffer one complex value too small: it rejects the call, its peers
@@ -501,7 +551,7 @@ int main(int argc, char **argv)
         "expect_what",
         po::value<std::string>()->default_value(""),
         "part of the message of the expected std::invalid_argument")(
-        "fail_locality", po::value<long>()->default_value(-1), "the locality that fails (reject_one)");
+        "fail_locality", po::value<long>()->default_value(-1), "the locality that fails (reject_one, fail_after)");
     hpx::init_params p;
     p.desc_cmdline = desc;
     // run hpx_main on every locality

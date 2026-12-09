@@ -593,6 +593,22 @@ add_gpu_distributed_test(
   --transposed=1
   --mode=capacity
   --expect_what=capacity)
+# one locality fails after its exchanges finished (test hook): its peers complete
+# the transform and end the next one with its error instead of waiting for it
+foreach(case "2;1" "4;2")
+  list(GET case 0 l)
+  list(GET case 1 failing)
+  add_gpu_distributed_test(
+    gpu_dev_2d_L${l}_40x37_mailbox_fail_after${failing}
+    test_distributed_gpu_device
+    ${l}
+    --dim=2d
+    --nx=40
+    --ny=37
+    --run=mailbox
+    --mode=fail_after
+    --fail_locality=${failing})
+endforeach()
 # only one locality rejects its buffer: with the mailbox exchange its peers end
 # their transform with its error instead of waiting for its rows
 foreach(case "2;0" "4;2")
@@ -761,3 +777,6 @@ foreach(case "slab;4;1" "pencil;4;1" "pencil;9;4")
     --dim=${dim} ${size} --run=mailbox --mode=reject_one
     --fail_locality=${failing} --expect_what=capacity)
 endforeach()
+add_gpu_device_3d_test(
+  gpu_dev_3d_pencil_L4_12x12x13_mailbox_fail_after1 4 --dim=pencil --nx=12
+  --ny=12 --nz=13 --run=mailbox --mode=fail_after --fail_locality=1)

@@ -12,5 +12,12 @@ void inject_exchange_failure();
 
 // used by the exchange: true once after inject_exchange_failure
 bool take_injected_exchange_failure() noexcept;
+
+// the next device-resident transform (fft_*_device) of a distributed GPU class on this locality throws
+// std::runtime_error ("injected failure after the exchange") after its exchanges finished, before it returns its future
+void inject_failure_after_exchange();
+
+// used by the device-resident transform: true once after inject_failure_after_exchange
+bool take_injected_failure_after_exchange() noexcept;
 }  // namespace hpxfft::util::testing
 #endif  // hpxfft_util_fault_injection_H_INCLUDED

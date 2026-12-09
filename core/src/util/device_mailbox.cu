@@ -128,6 +128,7 @@ void deposit_failure(std::string name, std::size_t source, std::string message)
 }
 
 std::atomic<bool> injected_exchange_failure{ false };
+std::atomic<bool> injected_failure_after_exchange{ false };
 }  // namespace
 
 HPX_PLAIN_ACTION(deposit, hpxfft_mailbox_deposit_action)
@@ -245,4 +246,12 @@ void hpxfft::util::testing::inject_exchange_failure() { injected_exchange_failur
 bool hpxfft::util::testing::take_injected_exchange_failure() noexcept
 {
     return injected_exchange_failure.load(std::memory_order_relaxed) && injected_exchange_failure.exchange(false);
+}
+
+void hpxfft::util::testing::inject_failure_after_exchange() { injected_failure_after_exchange.store(true); }
+
+bool hpxfft::util::testing::take_injected_failure_after_exchange() noexcept
+{
+    return injected_failure_after_exchange.load(std::memory_order_relaxed)
+           && injected_failure_after_exchange.exchange(false);
 }
