@@ -7,10 +7,11 @@
 //                scratch and the work area only (the default memory pool, and plain allocations from the free memory
 //                of the device unless the GPU is shared), a transform allocates nothing in the pool, not even
 //                temporarily (its high-water mark), and repeated transforms nothing at all
-//   stream       a stream of the caller: a kernel before the transform writes the input, one after it scales the
-//                result (both ordered by the stream only)
-//   reuse        the buffer is freed right after the future, a second transform on a new buffer, more transforms on
-//                the same object (the exchange epochs)
+//   stream       a stream of the caller: a kernel before the transform writes the input, one after it adds 1 + 1i
+//                to every output value (both ordered by the stream only; unlike a scaling the addition does not
+//                commute with the transform)
+//   reuse        the buffer is freed (asynchronously on an unrelated stream) right after the future, a second
+//                transform on a new buffer, more transforms on the same object (the exchange epochs)
 //   null_stream  nullptr stream while the legacy default stream is held: the internal stream does not wait for it
 //   wrong_device / capacity / managed / misaligned (8 bytes past a cudaMalloc base) / per_thread_stream
 //                (cudaStreamPerThread)   rejected with std::invalid_argument (--expect_what in the message) on every
@@ -63,12 +64,12 @@ __global__ void copy_kernel(const double *in, double *out, std::size_t n)
     }
 }
 
-__global__ void scale_kernel(double *data, std::size_t n, double factor)
+__global__ void add_kernel(double *data, std::size_t n, double value)
 {
     const std::size_t i = blockIdx.x * std::size_t(blockDim.x) + threadIdx.x;
     if (i < n)
     {
-        data[i] *= factor;
+        data[i] += value;
     }
 }
 
@@ -125,6 +126,16 @@ double *make_buffer(const hpxfft::util::local_layout &l, std::size_t ny, std::si
     return d;
 }
 
+// a device buffer of `doubles` doubles holding the input block, from the memory pool on `stream`
+double *make_buffer_on(const hpxfft::util::local_layout &l, std::size_t n, std::size_t doubles, cudaStream_t stream)
+{
+    double *d = nullptr;
+    check(cudaMallocAsync(&d, doubles * sizeof(double), stream), "cudaMallocAsync");
+    check(cudaStreamSynchronize(stream), "cudaStreamSynchronize");
+    upload(d, input_block(l, n));
+    return d;
+}
+
 // the output block of the buffer
 std::vector<double> output_of(const hpxfft::util::local_layout &l, const double *d)
 {
@@ -133,9 +144,10 @@ std::vector<double> output_of(const hpxfft::util::local_layout &l, const double 
     return out;
 }
 
-// largest error of the output block against the reference (times `factor`), relative to the largest value
+// largest error of the output block against the reference (times `factor`, plus `offset` + `offset` i), relative to
+// the largest value
 double max_error(const hpxfft::util::local_layout &l, const std::vector<double> &out, reference::rfft2 &ref,
-                 std::size_t nx, double factor = 1.0)
+                 std::size_t nx, double factor = 1.0, double offset = 0.0)
 {
     double scale = 0.0;
     for (const auto &c : ref.v)
@@ -148,7 +160,8 @@ double max_error(const hpxfft::util::local_layout &l, const std::vector<double> 
         for (std::size_t j = 0; j < l.out_n1; ++j)
         {
             const reference::cplx e =
-                factor * (l.transposed ? ref.at(j, l.out_offset + i) : ref.at(l.out_offset + i, j));
+                factor * (l.transposed ? ref.at(j, l.out_offset + i) : ref.at(l.out_offset + i, j))
+                + reference::cplx(offset, offset);
             const std::size_t at = 2 * (i * l.out_n1 + j);
             worst = std::max(worst, std::abs(reference::cplx(out[at], out[at + 1]) - e));
         }
@@ -419,10 +432,11 @@ int hpx_main(hpx::program_options::variables_map &vm)
             copy_kernel<<<blocks_of(in.size()), 256, 0, cs>>>(staging, d, in.size());
             check(cudaGetLastError(), "copy_kernel");
             hpx::future<void> done = f.fft_2d_r2c_device(d, l.buffer_doubles, cs);
-            // after it: the result times 2, on the same stream, queued before the transform is done
+            // after it: 1 + 1i added to every output value, on the same stream, queued before the transform is done (it
+            // does not commute with the transform: run before it, it would change the zero frequency only)
             const std::size_t out_doubles = 2 * l.out_n0 * l.out_n1;
-            scale_kernel<<<blocks_of(out_doubles), 256, 0, cs>>>(d, out_doubles, 2.0);
-            check(cudaGetLastError(), "scale_kernel");
+            add_kernel<<<blocks_of(out_doubles), 256, 0, cs>>>(d, out_doubles, 1.0);
+            check(cudaGetLastError(), "add_kernel");
             std::vector<double> out(out_doubles);
             check(cudaMemcpyAsync(out.data(), d, out_doubles * sizeof(double), cudaMemcpyDeviceToHost, cs), "copy");
             check(cudaStreamSynchronize(cs), "cudaStreamSynchronize");
@@ -430,7 +444,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
             check(cudaFree(d), "cudaFree");
             check(cudaFree(staging), "cudaFree");
             check(cudaStreamDestroy(cs), "cudaStreamDestroy");
-            const double err = max_error(l, out, ref, nx, 2.0);
+            const double err = max_error(l, out, ref, nx, 1.0, 1.0);
             what = "max_rel_err=" + std::to_string(err);
             ok = err < 1e-10;
         }
@@ -439,13 +453,18 @@ int hpx_main(hpx::program_options::variables_map &vm)
             double worst = 0.0;
             // freed as soon as the future is ready: the result is read with the legacy default stream (not ordered
             // with the streams of the transform) right before
-            double *d = make_buffer(l, ny, l.buffer_doubles);
+            // the buffers come from the pool on an unrelated stream and go back there with an asynchronous free that
+            // waits for nothing: the next buffer of that stream reuses the memory at once, so a transform still using
+            // a freed buffer would show in the results (a synchronous cudaFree would wait for it)
+            cudaStream_t side;
+            check(cudaStreamCreateWithFlags(&side, cudaStreamNonBlocking), "cudaStreamCreate");
+            double *d = make_buffer_on(l, ny, l.buffer_doubles, side);
             f.fft_2d_r2c_device(d, l.buffer_doubles).get();
             worst = std::max(worst, max_error(l, output_of(l, d), ref, nx));
-            check(cudaFree(d), "cudaFree");
+            check(cudaFreeAsync(d, side), "cudaFreeAsync");
             // a new buffer (with room to spare), then more transforms on it with the same object
             const std::size_t capacity = l.buffer_doubles + 64;
-            d = make_buffer(l, ny, capacity);
+            d = make_buffer_on(l, ny, capacity, side);
             const std::vector<double> in = input_block(l, ny);
             for (int round = 0; round < 4; ++round)
             {
@@ -456,7 +475,9 @@ int hpx_main(hpx::program_options::variables_map &vm)
                 f.fft_2d_r2c_device(d, capacity).get();
                 worst = std::max(worst, max_error(l, output_of(l, d), ref, nx));
             }
-            check(cudaFree(d), "cudaFree");
+            check(cudaFreeAsync(d, side), "cudaFreeAsync");
+            check(cudaStreamSynchronize(side), "cudaStreamSynchronize");
+            check(cudaStreamDestroy(side), "cudaStreamDestroy");
             what = "max_rel_err=" + std::to_string(worst);
             ok = worst < 1e-10;
         }
