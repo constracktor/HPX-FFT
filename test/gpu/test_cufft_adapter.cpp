@@ -4,8 +4,11 @@
 #include "../common/reference_dft.hpp"
 #include "common_gpu.hpp"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 namespace cufft = hpxfft::util::cufft_adapter;
@@ -297,4 +300,88 @@ TEST_CASE("cufft r2c_many with input and output strides > 1 equals the naive DFT
         CHECK(padding == 0.0);
     }
     HPXFFT_CUDA_CHECK(cudaStreamDestroy(stream));
+}
+
+TEST_CASE("cufft plans re-bound with set_stream execute on the new stream, also out of place", "[gpu][adapter]")
+{
+    HPXFFT_REQUIRE_CUDA_DEVICE();
+    cudaStream_t planned_on, other;
+    HPXFFT_CUDA_CHECK(cudaStreamCreateWithFlags(&planned_on, cudaStreamNonBlocking));
+    HPXFFT_CUDA_CHECK(cudaStreamCreateWithFlags(&other, cudaStreamNonBlocking));
+    {
+        // contiguous rows of n complex values (the c2c of the 2D GPU loop)
+        const int n = 48, rows = 5;
+        std::vector<double> host(2 * n * rows);
+        for (std::size_t i = 0; i < host.size(); ++i)
+        {
+            host[i] = reference::input_value(i, 2, 9);
+        }
+        cufft::c2c_many plan;
+        CHECK_THROWS_AS(plan.set_stream(other), std::logic_error);
+        plan.plan(n, rows, 1, n, cufft::direction::forward, planned_on);
+        CHECK(plan.stream() == planned_on);
+        plan.set_stream(other);
+        CHECK(plan.stream() == other);
+        hpxfft::util::device_buffer<char> work(plan.work_size(), other);
+        if (plan.work_size() > 0)
+        {
+            plan.set_work_area(work.data());
+        }
+        hpxfft::util::device_buffer<double> in_place(host.size(), other), in(host.size(), other),
+            out(host.size(), other);
+        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(in_place.data(), host.data(), in_place.bytes(), cudaMemcpyHostToDevice, other));
+        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(in.data(), host.data(), in.bytes(), cudaMemcpyHostToDevice, other));
+        HPXFFT_CUDA_CHECK(cudaStreamSynchronize(other));
+        // the new stream is held back by a host function until the transforms are enqueued: they must wait for it,
+        // the stream of the plan stays idle
+        std::atomic<bool> release{ false };
+        HPXFFT_CUDA_CHECK(cudaLaunchHostFunc(
+            other,
+            [](void *flag)
+            {
+                while (!static_cast<std::atomic<bool> *>(flag)->load())
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+            },
+            &release));
+        auto *z = reinterpret_cast<cufftDoubleComplex *>(in_place.data());
+        plan.execute(z, z);
+        plan.execute(reinterpret_cast<cufftDoubleComplex *>(in.data()), reinterpret_cast<cufftDoubleComplex *>(out.data()));
+        CHECK(cudaStreamQuery(planned_on) == cudaSuccess);
+        CHECK(cudaStreamQuery(other) == cudaErrorNotReady);
+        release.store(true);
+        std::vector<double> r_in_place(host.size()), r_in(host.size()), r_out(host.size());
+        HPXFFT_CUDA_CHECK(
+            cudaMemcpyAsync(r_in_place.data(), in_place.data(), in_place.bytes(), cudaMemcpyDeviceToHost, other));
+        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(r_in.data(), in.data(), in.bytes(), cudaMemcpyDeviceToHost, other));
+        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(r_out.data(), out.data(), out.bytes(), cudaMemcpyDeviceToHost, other));
+        HPXFFT_CUDA_CHECK(cudaStreamSynchronize(other));
+        // naive DFT of every row
+        std::vector<double> expected(host.size());
+        for (int r = 0; r < rows; ++r)
+        {
+            std::vector<reference::cplx> row(n);
+            for (int j = 0; j < n; ++j)
+            {
+                row[j] = reference::cplx(host[2 * (r * n + j)], host[2 * (r * n + j) + 1]);
+            }
+            reference::dft_inplace(row, 0, 1, n);
+            for (int j = 0; j < n; ++j)
+            {
+                expected[2 * (r * n + j)] = row[j].real();
+                expected[2 * (r * n + j) + 1] = row[j].imag();
+            }
+        }
+        CHECK(rel_error(r_in_place, expected) < 1e-12);
+        CHECK(rel_error(r_out, expected) < 1e-12);
+        if (r_in_place != r_out)
+        {
+            WARN("out of place and in place c2c are not bit-identical");
+        }
+        // out of place leaves the input as it was
+        CHECK(r_in == host);
+    }
+    HPXFFT_CUDA_CHECK(cudaStreamDestroy(planned_on));
+    HPXFFT_CUDA_CHECK(cudaStreamDestroy(other));
 }

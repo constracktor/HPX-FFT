@@ -49,6 +49,16 @@ void plan_base::destroy() noexcept
 
 void plan_base::set_work_area(void *work_area) { HPXFFT_CUFFT_CHECK(cufftSetWorkArea(handle_, work_area)); }
 
+void plan_base::set_stream(cudaStream_t stream)
+{
+    if (!planned_)
+    {
+        throw std::logic_error("cuFFT plan: set_stream needs a plan");
+    }
+    HPXFFT_CUFFT_CHECK(cufftSetStream(handle_, stream));
+    stream_ = stream;
+}
+
 void plan_base::print_plan(FILE *stream) const
 {
     std::fprintf(stream, "%s (work area %zu bytes)\n", planned_ ? description_ : "cuFFT plan: not planned", work_size_);

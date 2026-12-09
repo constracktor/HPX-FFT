@@ -11,7 +11,8 @@
 
 // cuFFT counterpart of adapter_fftw.hpp. In contrast to the FFTW adapter (one 1D transform per call, run per row by
 // HPX tasks) the transforms are batched: one call transforms a whole set of rows or columns on a CUDA stream. The
-// plans are asynchronous: execute only enqueues the transform on the stream the plan was made for.
+// plans are asynchronous: execute only enqueues the transform on the stream the plan was made for (or was re-bound to
+// with set_stream).
 namespace hpxfft::util::cufft_adapter
 {
 enum class direction { forward = CUFFT_FORWARD, backward = CUFFT_INVERSE };
@@ -49,6 +50,14 @@ struct plan_base
     void set_work_area(void *work_area);
 
     bool planned() const { return planned_; }
+
+    // Re-binds the plan to `stream`: the following executes are enqueued there (cufftSetStream). For transforms on a
+    // stream of the caller that changes from call to call. Plans that share a work area must not run concurrently on
+    // different streams. Throws std::logic_error if the plan is not planned.
+    void set_stream(cudaStream_t stream);
+
+    // the stream the next execute is enqueued on
+    cudaStream_t stream() const { return stream_; }
 
     // estimated floating point operations of one execute (5 N log2 N per complex transform of length N, half for r2c)
     double flops() const { return flops_; }
@@ -92,7 +101,8 @@ struct r2c_nd : plan_base
 // Batch of `howmany` 1D complex-to-complex (double) transforms of length `n`: transform k reads in[k * dist + j *
 // stride] and writes out[k * dist + j * stride]. With dist = 1 and stride = row length the batch transforms the columns
 // of a row-major matrix in place without a transpose (the batch dimension is the contiguous one, so the access
-// coalesces).
+// coalesces). In place (out == in) or out of place (out != in, same layout, the arrays must not overlap; the input is
+// left unchanged): the same plan serves both.
 struct c2c_many : plan_base
 {
     void plan(int n, int howmany, int stride, int dist, direction dir, cudaStream_t stream);
