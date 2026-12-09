@@ -318,8 +318,9 @@ add_gpu_distributed_test(
   --run=p2p
   --overlap=1)
 
-# repeated initialize + transform on the same object: the result (not transposed:
-# the input buffer itself) can be freed or passed back as the next input
+# repeated initialize + transform on the same object: the host buffers are page-
+# locked only during a transform, the result (not transposed: the input buffer
+# itself) can be freed or passed back as the next input
 foreach(tr 0 1)
   add_gpu_distributed_test(
     gpu_dist_2d_L2_40x37_mailbox_repeat_t${tr}

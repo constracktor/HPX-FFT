@@ -1,5 +1,6 @@
 #include "../../../include/hpxfft/3D/shared/loop_gpu.hpp"
 
+#include "../../../include/hpxfft/util/host_registration.hpp"
 #include "../../../include/hpxfft/util/real_length.hpp"
 #include "../../../include/hpxfft/util/transform_guard.hpp"
 #include <algorithm>
@@ -110,6 +111,8 @@ void hpxfft::fft3D::shared::loop_gpu::initialize(
 hpxfft::fft3D::shared::loop_gpu::vector_3d hpxfft::fft3D::shared::loop_gpu::fft_3d_r2c()
 {
     hpxfft::util::begin_transform(ready_, "fft_3d_r2c of the 3D shared GPU loop");
+    // page-locked for the two copies (see host_registration.hpp), until the stream is done with it
+    const hpxfft::util::host_registration pinned(host_values_.data(), host_values_.size() * sizeof(real), stream_.get());
     hpx::future<void> done;
     {
         // the device only while the work is enqueued: the wait below may resume on another worker thread

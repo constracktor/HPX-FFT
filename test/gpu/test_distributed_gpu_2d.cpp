@@ -168,9 +168,9 @@ int hpx_main(hpx::program_options::variables_map &vm)
                 threw = true;
             }
             ok = ok && threw;
-            // --repeat: more initialize + transform rounds on the same object. The result (not transposed: the input
-            // buffer itself) is ordinary host memory owned by the caller: freed right away or refilled and passed as
-            // the next input
+            // --repeat: more initialize + transform rounds on the same object. The host buffers are page-locked only
+            // during the transform: the result (not transposed: the input buffer itself) comes back as ordinary host
+            // memory, is freed right away or refilled and passed as the next input, which is registered again
             for (std::size_t r = 1; ok && r < repeat; ++r)
             {
                 cudaPointerAttributes attr;

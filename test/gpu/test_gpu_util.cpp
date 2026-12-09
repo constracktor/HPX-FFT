@@ -1,6 +1,9 @@
 #include "../../core/include/hpxfft/util/cuda_check.hpp"
 #include "../../core/include/hpxfft/util/cuda_stream.hpp"
 #include "../../core/include/hpxfft/util/device_vector_2d.hpp"
+#include "../../core/include/hpxfft/util/host_registration.hpp"
+#include "../../core/include/hpxfft/util/vector_2d.hpp"
+#include <vector>
 #include "common_gpu.hpp"
 #include <atomic>
 #include <chrono>
@@ -62,4 +65,55 @@ TEST_CASE("a moved-from device_vector_2d is empty", "[gpu][util]")
     b.to_host(host, stream.get());
     CHECK(host.size() == 0);
     HPXFFT_CUDA_CHECK(cudaStreamSynchronize(stream.get()));
+}
+
+namespace
+{
+cudaMemoryType memory_type(const void *p)
+{
+    cudaPointerAttributes a;
+    HPXFFT_CUDA_CHECK(cudaPointerGetAttributes(&a, p));
+    return a.type;
+}
+}  // namespace
+
+TEST_CASE("host_registration page-locks a host buffer for its scope only", "[gpu][util]")
+{
+    HPXFFT_REQUIRE_CUDA_DEVICE();
+    hpxfft::util::cuda_stream stream(true);
+    constexpr std::size_t n = 1 << 20;
+    hpxfft::util::vector_2d<double> host(2, n / 2, 1.5);
+    double *device = nullptr;
+    HPXFFT_CUDA_CHECK(cudaMalloc(&device, n * sizeof(double)));
+    CHECK(memory_type(host.data()) == cudaMemoryTypeUnregistered);
+    try
+    {
+        const hpxfft::util::host_registration pinned(host.data(), host.size() * sizeof(double), stream.get());
+        CHECK(pinned.registered());
+        CHECK(memory_type(host.data()) == cudaMemoryTypeHost);
+        // a copy still queued when an exception leaves the scope: done before the buffer is unlocked
+        HPXFFT_CUDA_CHECK(
+            cudaMemcpyAsync(device, host.data(), n * sizeof(double), cudaMemcpyHostToDevice, stream.get()));
+        HPXFFT_CUDA_CHECK(
+            cudaMemcpyAsync(host.data(), device, n * sizeof(double), cudaMemcpyDeviceToHost, stream.get()));
+        throw std::runtime_error("unwind");
+    }
+    catch (const std::runtime_error &)
+    {
+    }
+    CHECK(cudaStreamQuery(stream.get()) == cudaSuccess);
+    CHECK(memory_type(host.data()) == cudaMemoryTypeUnregistered);
+    CHECK(host(1, n / 2 - 1) == 1.5);
+    // a buffer the caller registered itself stays registered
+    HPXFFT_CUDA_CHECK(cudaHostRegister(host.data(), host.size() * sizeof(double), cudaHostRegisterDefault));
+    {
+        const hpxfft::util::host_registration pinned(host.data(), host.size() * sizeof(double), stream.get());
+        CHECK(!pinned.registered());
+    }
+    CHECK(memory_type(host.data()) == cudaMemoryTypeHost);
+    HPXFFT_CUDA_CHECK(cudaHostUnregister(host.data()));
+    // nothing to register
+    const hpxfft::util::host_registration empty(nullptr, 0, stream.get());
+    CHECK(!empty.registered());
+    HPXFFT_CUDA_CHECK(cudaFree(device));
 }

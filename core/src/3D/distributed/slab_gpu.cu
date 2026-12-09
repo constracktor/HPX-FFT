@@ -9,6 +9,7 @@
 #include "../../../include/hpxfft/util/device_buffer.hpp"
 #include "../../../include/hpxfft/util/device_exchange.hpp"
 #include "../../../include/hpxfft/util/gpu_kernels.hpp"
+#include "../../../include/hpxfft/util/host_registration.hpp"
 #include "../../../include/hpxfft/util/measurement.hpp"
 #include "../../../include/hpxfft/util/real_length.hpp"
 #include <hpx/hpx_init.hpp>
@@ -210,6 +211,12 @@ try
     auto *z_values = reinterpret_cast<cufftDoubleComplex *>(m.d_values.data());
     auto *z_trans = reinterpret_cast<cufftDoubleComplex *>(m.d_trans.data());
     const auto start_total = m.t.now();
+    // The result (the input buffer itself unless the output is transposed) and the page-locking of the host buffers
+    // for their copies, which then run asynchronously at the full bandwidth (see host_registration.hpp). Declared in
+    // this order: the registrations end first, once the stream has finished with the buffers.
+    vector_3d result;
+    const hpxfft::util::host_registration pinned_input(m.host_values.data(), m.host_values.size() * sizeof(real), s);
+    std::optional<hpxfft::util::host_registration> pinned_output;
 
     // ---- z and y transforms on the local x slab, no permutation needed (strided plans)
     m.ev_start.record(s);
@@ -280,12 +287,12 @@ try
     m.ev_x.record(s);
     const bool transposed = m.transposed_out_at_initialize;
     double start_second_comm = 0.0, stop_second_comm = 0.0;
-    vector_3d result;
     if (transposed)
     {
         m.ev_pack2.record(s);
         m.ev_pre_d2h.record(s);
         result = vector_3d(nyl, dcz, 2 * nx, vector_3d::uninitialized);
+        pinned_output.emplace(result.data(), result.size() * sizeof(real), s);
         HPXFFT_CUDA_CHECK(
             cudaMemcpyAsync(result.data(), m.d_trans.data(), result.size() * sizeof(real), cudaMemcpyDeviceToHost, s));
         m.ev_d2h.record(s);
@@ -327,8 +334,8 @@ try
         stop_second_comm = m.t.now();
         m.set_device();
         m.ev_pre_d2h.record(s);
-        // the input buffer (same shape, no longer needed) takes the result: its pages are mapped already, a new
-        // buffer would be faulted in page by page by the copy (half the bandwidth)
+        // the input buffer (same shape, no longer needed, page-locked) takes the result: its pages are mapped
+        // already, a new buffer would be faulted in page by page by the copy
         result = std::move(m.host_values);
         HPXFFT_CUDA_CHECK(
             cudaMemcpyAsync(result.data(), m.d_values.data(), result.size() * sizeof(real), cudaMemcpyDeviceToHost, s));

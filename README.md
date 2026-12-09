@@ -75,9 +75,14 @@ data layouts and the uneven blocks of the CPU classes:
   `hpxfft::fft3D::distributed::pencil_gpu`: one GPU per locality; `initialize` takes `"mailbox"`, `"p2p"` or `"all_to_all"` as
   COMM_FLAG (a barrier after the upload, `set_synchronize_after_upload`, is a benchmarking aid), and the transposed output (`set_transposed_output`) skips the exchanges back.
 
-Host copies: the `vector_2d` / `vector_3d` buffers are ordinary (pageable) memory. The distributed classes write a
-non-transposed result into the input buffer, whose pages are mapped already: a new buffer is faulted in page by page
-by the copy (on an A100 PCIe 4 GB/s instead of 10 GB/s, `spike/pinned_copy.cu`).
+Host copies: the `vector_2d` / `vector_3d` buffers are ordinary (pageable) memory, from which a copy blocks the calling
+worker thread and runs at about half the PCIe bandwidth. The distributed classes and the 3D shared loop page-lock them
+(`cudaHostRegister`) for the copies of a transform and unlock them before it returns (also on an exception; if the
+registration fails the copies stay pageable), and the distributed classes write a non-transposed result into the input
+buffer, whose pages are mapped already. On an A100 PCIe (`spike/pinned_copy.cu`, 512 MiB) H2D takes 27 ms instead of
+48 ms, D2H 27 ms instead of 55 ms into a used and 126 ms into a new buffer, registering and unregistering 17 ms; 2D
+32768^2 on two A100 (one node, mailbox) takes 0.82 - 0.88 s per transform instead of 1.45 - 2.3 s (host copies
+included). The asynchronous `upload()` / `download()` of the 2D shared loop keep pageable copies.
 
 HPX has no GPU specific collectives. What it has since HPX master (2.1) is the serialization of
 `hpx::thrust::device_vector` (parcels carry device memory: directly with a CUDA-aware MPI parcelport or a device
