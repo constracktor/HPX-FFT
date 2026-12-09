@@ -4,7 +4,10 @@
 #include "../../core/include/hpxfft/util/device_exchange.hpp"
 #include "../../core/include/hpxfft/util/gpu_kernels.hpp"
 #include "common_gpu.hpp"
+#include <chrono>
 #include <cstring>
+#include <stdexcept>
+#include <string>
 #include <hpx/hpx_init.hpp>
 #include <vector>
 
@@ -233,6 +236,46 @@ int mailbox_entrypoint(int, char **)
         ex.begin();
         CHECK(mailbox::receive("slots/epochs2", ex.tag(0), 0).get().size() == 2 * count);
         ex.finish();
+    }
+    CHECK(mailbox::pending_slots() == 0);
+    // a failure after finish (e.g. after the exchanges of a device-resident transform): the markers still go out, so
+    // a peer that completed the transform fails its next one instead of waiting for this site; the rows this site
+    // sent in the finished transform are still received
+    {
+        constexpr std::size_t k = hpxfft::util::device_exchange::max_phases;
+        hpxfft::util::device_exchange ex;
+        // site 1 of two sites that both live on this locality: the markers of site 1 go to site 0, this locality
+        ex.initialize("slots/after_finish", 2, 1, 0, "mailbox", { 0, 0 });
+        ex.begin();
+        mailbox::send(0, "slots/after_finish", ex.tag(0), 1, make_row(count)).get();
+        ex.finish();
+        try
+        {
+            throw std::runtime_error("failed after finish");
+        }
+        catch (...)
+        {
+            ex.fail();
+        }
+        CHECK(mailbox::receive("slots/after_finish", 0, 1).get().size() == 2 * count);
+        // the receive of the next transform of site 0 (bounded wait: without the marker it would wait forever)
+        hpx::future<comm_row_t> next = mailbox::receive("slots/after_finish", k, 1);
+        const bool told = next.wait_for(std::chrono::seconds(10)) == hpx::future_status::ready;
+        CHECK(told);
+        if (told)
+        {
+            std::string what = "no exception";
+            try
+            {
+                next.get();
+            }
+            catch (const std::runtime_error &e)
+            {
+                what = e.what();
+            }
+            CHECK(what.find("failed after finish") != std::string::npos);
+        }
+        CHECK_THROWS_AS(ex.begin(), std::logic_error);
     }
     CHECK(mailbox::pending_slots() == 0);
     // left for the shutdown of the runtime
