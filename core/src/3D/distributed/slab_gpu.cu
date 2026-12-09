@@ -327,7 +327,9 @@ try
         stop_second_comm = m.t.now();
         m.set_device();
         m.ev_pre_d2h.record(s);
-        result = vector_3d(xl, ny, 2 * dcz, vector_3d::uninitialized);
+        // the input buffer (same shape, no longer needed) takes the result: its pages are mapped already, a new
+        // buffer would be faulted in page by page by the copy (half the bandwidth)
+        result = std::move(m.host_values);
         HPXFFT_CUDA_CHECK(
             cudaMemcpyAsync(result.data(), m.d_values.data(), result.size() * sizeof(real), cudaMemcpyDeviceToHost, s));
         m.ev_d2h.record(s);

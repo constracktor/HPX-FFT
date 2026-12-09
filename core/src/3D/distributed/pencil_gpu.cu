@@ -403,7 +403,9 @@ try
             m.set_device();
         }
         ev[7].record(s);
-        result = vector_3d(xl, yl, 2 * dcz, vector_3d::uninitialized);
+        // the input buffer (same shape, no longer needed) takes the result: its pages are mapped already, a new
+        // buffer would be faulted in page by page by the copy (half the bandwidth)
+        result = std::move(m.host_values);
         HPXFFT_CUDA_CHECK(
             cudaMemcpyAsync(result.data(), d_in, result.size() * sizeof(real), cudaMemcpyDeviceToHost, s));
         ev[8].record(s);

@@ -318,6 +318,20 @@ add_gpu_distributed_test(
   --run=p2p
   --overlap=1)
 
+# repeated initialize + transform on the same object: the result (not transposed:
+# the input buffer itself) can be freed or passed back as the next input
+foreach(tr 0 1)
+  add_gpu_distributed_test(
+    gpu_dist_2d_L2_40x37_mailbox_repeat_t${tr}
+    test_distributed_gpu_2d
+    2
+    --nx=40
+    --ny=37
+    --run=mailbox
+    --transposed=${tr}
+    --repeat=4)
+endforeach()
+
 # the exchange of one locality fails before it sends (test hook): with the mailbox
 # exchange the failure markers stop every peer with an error (no hang until the
 # launcher's timeout); in the pencil also the other group of the failed locality

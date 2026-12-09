@@ -75,6 +75,10 @@ data layouts and the uneven blocks of the CPU classes:
   `hpxfft::fft3D::distributed::pencil_gpu`: one GPU per locality; `initialize` takes `"mailbox"`, `"p2p"` or `"all_to_all"` as
   COMM_FLAG (a barrier after the upload, `set_synchronize_after_upload`, is a benchmarking aid), and the transposed output (`set_transposed_output`) skips the exchanges back.
 
+Host copies: the `vector_2d` / `vector_3d` buffers are ordinary (pageable) memory. The distributed classes write a
+non-transposed result into the input buffer, whose pages are mapped already: a new buffer is faulted in page by page
+by the copy (on an A100 PCIe 4 GB/s instead of 10 GB/s, `spike/pinned_copy.cu`).
+
 HPX has no GPU specific collectives. What it has since HPX master (2.1) is the serialization of
 `hpx::thrust::device_vector` (parcels carry device memory: directly with a CUDA-aware MPI parcelport or a device
 conduit, otherwise staged through pinned host memory by HPX itself). The distributed class builds on that:

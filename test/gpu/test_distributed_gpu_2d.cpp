@@ -27,6 +27,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
     const bool expect_throw = vm["expect_throw"].as<bool>();
     const std::string expect_what = vm["expect_what"].as<std::string>();
     const long fail_locality = vm["fail_locality"].as<long>();
+    const std::size_t repeat = vm["repeat"].as<std::size_t>();
     const std::size_t me = hpx::get_locality_id();
     const std::size_t nl = hpx::get_num_localities(hpx::launch::sync);
     const std::size_t dcy = ny / 2 + 1;
@@ -121,6 +122,25 @@ int hpx_main(hpx::program_options::variables_map &vm)
             const auto yo = hpxfft::util::block_offsets(dcy, nl);
             const std::size_t rows = transposed ? yo[me + 1] - yo[me] : nxl;
             const std::size_t cols = transposed ? nx : dcy;
+            // relative to the largest value of the reference
+            auto max_error = [&](const hpxfft::fft2D::distributed::loop_gpu::vector_2d &result)
+            {
+                if (result.n_row() != rows || result.n_col() != 2 * cols)
+                {
+                    return 1.0;
+                }
+                double worst = 0.0;
+                for (std::size_t i = 0; i < rows; ++i)
+                {
+                    for (std::size_t j = 0; j < cols; ++j)
+                    {
+                        const reference::cplx e = transposed ? ref.at(j, yo[me] + i) : ref.at(me * rows + i, j);
+                        worst =
+                            std::max(worst, std::abs(reference::cplx(result(i, 2 * j), result(i, 2 * j + 1)) - e));
+                    }
+                }
+                return worst / scale;
+            };
             if (out.n_row() != rows || out.n_col() != 2 * cols || f.local_y_count() != yo[me + 1] - yo[me]
                 || f.local_y_offset() != yo[me])
             {
@@ -129,17 +149,9 @@ int hpx_main(hpx::program_options::variables_map &vm)
             }
             else
             {
-                double worst = 0.0;
-                for (std::size_t i = 0; i < rows; ++i)
-                {
-                    for (std::size_t j = 0; j < cols; ++j)
-                    {
-                        const reference::cplx e = transposed ? ref.at(j, yo[me] + i) : ref.at(me * rows + i, j);
-                        worst = std::max(worst, std::abs(reference::cplx(out(i, 2 * j), out(i, 2 * j + 1)) - e));
-                    }
-                }
-                what = "max_rel_err=" + std::to_string(worst / scale);
-                ok = worst / scale < 1e-10;
+                const double err = max_error(out);
+                what = "max_rel_err=" + std::to_string(err);
+                ok = err < 1e-10;
                 for (const char *key : { "total", "sync", "h2d", "d2h", "first_comm", "first_fftw", "second_fftw" })
                 {
                     ok = ok && f.get_measurement(key) >= 0.0;
@@ -156,6 +168,35 @@ int hpx_main(hpx::program_options::variables_map &vm)
                 threw = true;
             }
             ok = ok && threw;
+            // --repeat: more initialize + transform rounds on the same object. The result (not transposed: the input
+            // buffer itself) is ordinary host memory owned by the caller: freed right away or refilled and passed as
+            // the next input
+            for (std::size_t r = 1; ok && r < repeat; ++r)
+            {
+                cudaPointerAttributes attr;
+                ok = cudaPointerGetAttributes(&attr, out.data()) == cudaSuccess
+                     && attr.type == cudaMemoryTypeUnregistered;
+                if (!ok)
+                {
+                    what = "result buffer is not ordinary host memory";
+                    break;
+                }
+                hpxfft::fft2D::distributed::loop_gpu::vector_2d next =
+                    !transposed && r % 2 == 1 ? std::move(out) : hpxfft::fft2D::distributed::loop_gpu::vector_2d(nxl, n_col);
+                out = hpxfft::fft2D::distributed::loop_gpu::vector_2d();
+                for (std::size_t i = 0; i < nxl; ++i)
+                {
+                    for (std::size_t j = 0; j < n_col; ++j)
+                    {
+                        next(i, j) = j < ny ? reference::input_value(x0 + i, j, 0) : kPad;
+                    }
+                }
+                f.initialize(std::move(next), run, "estimate", ny, device);
+                out = f.fft_2d_r2c();
+                const double err = max_error(out);
+                what = "round " + std::to_string(r) + " max_rel_err=" + std::to_string(err);
+                ok = err < 1e-10;
+            }
         }
     }
     catch (const std::exception &e)
@@ -185,6 +226,9 @@ int main(int argc, char **argv)
         "run", po::value<std::string>()->default_value("p2p"), "p2p | all_to_all")(
         "transposed", po::value<bool>()->default_value(false), "transposed output")(
         "expect_throw", po::value<bool>()->default_value(false), "initialize must be rejected")(
+        "repeat",
+        po::value<std::size_t>()->default_value(1),
+        "initialize + transform rounds on the same object")(
         "fail_locality",
         po::value<long>()->default_value(-1),
         "the exchange of this locality fails (test hook): the transform must throw everywhere")(
