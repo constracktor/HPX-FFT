@@ -17,7 +17,8 @@
 # CUDA_VISIBLE_DEVICES, at most GPUS_PER_NODE localities, no srun inside): for machines where srun --mpi=pmix does not
 # work (anvil: the PMIx of the spack Open MPI misses its munge plugin). Run it inside an allocation of that node. It
 # needs transport tcp: any other one is an error.
-# The transport is recorded in the runtime file (column transport, --transport_label).
+# The transport is recorded in the runtime file (column transport, --transport_label). EXTRA_ARGUMENTS: further
+# arguments of the program (e.g. --nz for the 3D examples).
 
 pwd; hostname; date
 SCALING=$2
@@ -71,7 +72,7 @@ do
     else
         NX=$BASE_SIZE
     fi
-    ARGUMENTS="--nx=$NX --ny=$BASE_SIZE --run=$FLAG --transport_label=$TRANSPORT"
+    ARGUMENTS="--nx=$NX --ny=$BASE_SIZE ${EXTRA_ARGUMENTS:-} --run=$FLAG --transport_label=$TRANSPORT"
     for (( j=0; j<LOOP; j++ ))
     do
         echo "Running: $i localities, $EXECUTABLE $ARGUMENTS ($TRANSPORT)"
