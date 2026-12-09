@@ -20,6 +20,8 @@
 //                (locality 0; locality 1 starts late): std::logic_error, the running transform completes
 //   fail_after   --fail_locality fails after its exchanges finished (test hook): its peers complete the transform and
 //                end the next one with its error (mailbox: failure markers sent after finish) in bounded time
+//   reject_shape a shape that leaves a locality without a block of the output (fewer y frequencies than localities):
+//                the shape-only initialize rejects it with std::invalid_argument (--expect_what) on every locality
 //   reject_one   only --fail_locality rejects its buffer (too small): its peers end their transform with an error
 //                naming it (mailbox: failure markers) in bounded time; then all initialize again
 #include "../../core/include/hpxfft/2D/distributed/loop_gpu.hpp"
@@ -200,6 +202,11 @@ bool usable_after_rejection(loop_gpu &f,
     return err < 1e-10;
 }
 
+// ends the case reject_shape (no object to test after it)
+struct shape_checked
+{
+};
+
 int hpx_main(hpx::program_options::variables_map &vm)
 {
     const std::size_t nx = vm["nx"].as<std::size_t>(), ny = vm["ny"].as<std::size_t>();
@@ -220,6 +227,24 @@ int hpx_main(hpx::program_options::variables_map &vm)
         check(cudaGetDeviceCount(&ndev), "cudaGetDeviceCount");
         const int device = static_cast<int>(me % ndev);
         check(cudaSetDevice(device), "cudaSetDevice");
+        if (mode == "reject_shape")
+        {
+            // a shape that leaves a locality without a block: the shape-only initialize rejects it on every locality
+            // before any exchange is set up
+            loop_gpu g;
+            try
+            {
+                g.initialize(nx, ny, run, "estimate", device);
+                what = "not rejected: local_y_count=" + std::to_string(g.local_y_count());
+                ok = false;
+            }
+            catch (const std::invalid_argument &e)
+            {
+                what = std::string("rejected: ") + e.what();
+                ok = what.find(expect_what) != std::string::npos;
+            }
+            throw shape_checked{};
+        }
         // inplace runs a large size and compares against the host API instead (the naive DFT would take too long)
         reference::rfft2 ref = mode == "inplace" ? reference::rfft2(1, 2) : reference::rfft2(nx, ny);
         bool gpu_shared = false;
@@ -616,6 +641,10 @@ int hpx_main(hpx::program_options::variables_map &vm)
         {
             throw std::runtime_error("unknown mode " + mode);
         }
+    }
+    catch (const shape_checked &)
+    {
+        // reject_shape: ok and what are set
     }
     catch (const std::exception &e)
     {

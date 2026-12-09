@@ -610,6 +610,18 @@ add_gpu_distributed_test(
   --transposed=1
   --mode=capacity
   --expect_what=capacity)
+# a locality without a block of the output (ny / 2 + 1 = 3 y frequencies on 4
+# localities): rejected by the shape-only initialize on every locality
+add_gpu_distributed_test(
+  gpu_dev_2d_L4_8x4_reject_shape
+  test_distributed_gpu_device
+  4
+  --dim=2d
+  --nx=8
+  --ny=4
+  --run=mailbox
+  --mode=reject_shape
+  --expect_what=smaller)
 # a transform and an initialize while a transform of the object runs: rejected
 add_gpu_distributed_test(
   gpu_dev_2d_L2_40x37_mailbox_concurrent
@@ -818,3 +830,11 @@ endforeach()
 add_gpu_device_3d_test(
   gpu_dev_3d_pencil_L4_12x12x13_mailbox_fail_after1 4 --dim=pencil --nx=12
   --ny=12 --nz=13 --run=mailbox --mode=fail_after --fail_locality=1)
+# a locality without a block: slab with 3 y rows on 4 localities, pencil with nz
+# / 2 + 1 = 2 z frequencies on q = 3: rejected by the shape-only initialize
+add_gpu_device_3d_test(
+  gpu_dev_3d_slab_L4_8x3x10_reject_shape 4 --dim=slab --nx=8 --ny=3 --nz=10
+  --run=mailbox --mode=reject_shape --expect_what=smaller)
+add_gpu_device_3d_test(
+  gpu_dev_3d_pencil_L9_12x12x2_reject_shape 9 --dim=pencil --nx=12 --ny=12
+  --nz=2 --run=mailbox --mode=reject_shape --expect_what=smaller)

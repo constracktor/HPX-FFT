@@ -20,6 +20,9 @@
 //                stays usable
 //   fail_after   --fail_locality fails after its exchanges finished (test hook): its peers complete the transform and
 //                end the next one with its error (mailbox: failure markers sent after finish) in bounded time
+//   reject_shape a shape that leaves a locality without a block (slab: fewer y rows than localities, pencil: fewer
+//                z frequencies than localities per direction): the shape-only initialize rejects it with
+//                std::invalid_argument (--expect_what) on every locality
 //   reject_one   only --fail_locality rejects its buffer (too small): its peers end their transform with an error
 //                naming it (mailbox: failure markers) in bounded time; then all initialize again
 #include "../../core/include/hpxfft/3D/distributed/loop_gpu.hpp"
@@ -309,6 +312,23 @@ std::string run_case(hpx::program_options::variables_map &vm, bool &ok)
     check(cudaGetDeviceCount(&ndev), "cudaGetDeviceCount");
     const int device = static_cast<int>(me % ndev);
     check(cudaSetDevice(device), "cudaSetDevice");
+    if (mode == "reject_shape")
+    {
+        // a shape that leaves a locality without a block: the shape-only initialize rejects it on every locality
+        // before any exchange is set up
+        F g;
+        try
+        {
+            g.initialize(nx, ny, nz, run, "estimate", device);
+            what = "not rejected";
+        }
+        catch (const std::invalid_argument &e)
+        {
+            what = std::string("rejected: ") + e.what();
+            ok = what.find(expect_what) != std::string::npos;
+        }
+        return what;
+    }
     // inplace runs a large size and compares against the host API instead (the naive DFT would take too long)
     reference::rfft3 ref = mode == "inplace" ? reference::rfft3(1, 1, 2) : reference::rfft3(nx, ny, nz);
     bool gpu_shared = false;
