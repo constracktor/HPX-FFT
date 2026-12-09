@@ -9,6 +9,16 @@ set(HPXFFT_WITH_CUDA @HPXFFT_WITH_CUDA@)
 # the CUDA architectures hpxfft was compiled for: nvcc code that shares Thrust types with hpxfft must use the same ones
 # (Thrust's ABI namespace contains them)
 set(HPXFFT_CUDA_ARCHITECTURES "@CMAKE_CUDA_ARCHITECTURES@")
+if(HPXFFT_WITH_CUDA AND (HPXFFT_CUDA_ARCHITECTURES STREQUAL ""
+                          OR HPXFFT_CUDA_ARCHITECTURES MATCHES "^(native|all|all-major)$"))
+  message(
+    WARNING
+      "HPXFFT was built with CMAKE_CUDA_ARCHITECTURES='${HPXFFT_CUDA_ARCHITECTURES}': "
+      "CUDA targets that use HPXFFT_CUDA_ARCHITECTURES get whatever that resolves to on this machine, which may "
+      "differ from the architectures of the library. nvcc code that shares Thrust types with hpxfft needs the same "
+      "architectures (Thrust's ABI namespace contains them): set CMAKE_CUDA_ARCHITECTURES to the library's explicit "
+      "list.")
+endif()
 if(HPXFFT_WITH_CUDA)
   enable_language(CUDA)
   find_dependency(CUDAToolkit 12.4)
