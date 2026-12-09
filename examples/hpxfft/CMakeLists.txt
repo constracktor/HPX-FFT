@@ -64,3 +64,19 @@ if(HPXFFT_WITH_CUDA)
   target_link_libraries(hpxfft_distributed_loop_gpu_3d_pencil
                         PRIVATE HPXFFT::hpxfft)
 endif()
+
+# device-resident 2D GPU example (the data stays in a device buffer of the
+# program; nvcc for its fill kernel, with the architectures of hpxfft)
+if(HPXFFT_WITH_CUDA)
+  add_executable(hpxfft_distributed_loop_gpu_2d_device
+                 distributed_loop_gpu_2d_device.cu)
+  target_link_libraries(hpxfft_distributed_loop_gpu_2d_device
+                        PRIVATE HPXFFT::hpxfft)
+  set_target_properties(hpxfft_distributed_loop_gpu_2d_device
+                        PROPERTIES CUDA_STANDARD 20)
+  if(HPXFFT_CUDA_ARCHITECTURES)
+    set_target_properties(
+      hpxfft_distributed_loop_gpu_2d_device
+      PROPERTIES CUDA_ARCHITECTURES "${HPXFFT_CUDA_ARCHITECTURES}")
+  endif()
+endif()
