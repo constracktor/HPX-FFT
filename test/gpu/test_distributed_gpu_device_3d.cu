@@ -1,0 +1,549 @@
+// Device-resident API of the 3D distributed GPU classes (fft_3d_r2c_device of slab_gpu and pencil_gpu, --dim=slab |
+// pencil): one case per process invocation on several localities (see run_gpu_localities.sh), selected by --mode, as
+// in test_distributed_gpu_device.cu (2D). Every locality fills its input block (layout()) in a device buffer of its
+// own, transforms it and checks its output block against a naive DFT (or the host API). Prints one PASS or FAIL line
+// per locality.
+//   equal        the device API gives the same bits as the host API (null stream: the internal stream)
+//   inplace      the result is in the caller buffer; the shape-only initialize allocates no device buffer of the
+//                size of the data (the bytes in use in the memory pool against the host initialize); repeated
+//                transforms allocate nothing
+//   stream       a stream of the caller: a kernel before the transform writes the input, one after it scales the
+//                result (both ordered by the stream only)
+//   reuse        the buffer is freed right after the future, then more transforms on a new buffer with the same object
+//                (the exchange epochs; the pencil has two exchanges with an epoch each), the transposed setting
+//                alternating between them
+//   null_stream  nullptr stream while the legacy default stream is held: the internal stream does not wait for it
+//   wrong_device / capacity / managed   rejected with std::invalid_argument (--expect_what in the message)
+#include "../../core/include/hpxfft/3D/distributed/loop_gpu.hpp"
+#include "../../core/include/hpxfft/util/blocks.hpp"
+#include "../common/reference_dft.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <cuda_runtime.h>
+#include <hpx/hpx_init.hpp>
+#include <hpx/modules/program_options.hpp>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <type_traits>
+#include <vector>
+
+namespace
+{
+constexpr double kPad = 1.0e6;
+
+__global__ void copy_kernel(const double *in, double *out, std::size_t n)
+{
+    const std::size_t i = blockIdx.x * std::size_t(blockDim.x) + threadIdx.x;
+    if (i < n)
+    {
+        out[i] = in[i];
+    }
+}
+
+__global__ void scale_kernel(double *data, std::size_t n, double factor)
+{
+    const std::size_t i = blockIdx.x * std::size_t(blockDim.x) + threadIdx.x;
+    if (i < n)
+    {
+        data[i] *= factor;
+    }
+}
+
+// waits until *flag is set or about `seconds` have passed
+__global__ void spin_kernel(volatile int *flag, double seconds)
+{
+    const long long start = clock64();
+    int rate_khz = 1410000;  // A100 boost clock (a bound only)
+    const long long limit = static_cast<long long>(seconds * rate_khz * 1000.0);
+    while (*flag == 0 && clock64() - start < limit)
+    {
+    }
+}
+
+unsigned blocks_of(std::size_t n) { return static_cast<unsigned>((n + 255) / 256); }
+
+void check(cudaError_t e, const char *what)
+{
+    if (e != cudaSuccess)
+    {
+        throw std::runtime_error(std::string(what) + ": " + cudaGetErrorString(e));
+    }
+}
+
+// the input block of this locality: in_n0 x in_n1 padded rows (the padding holds kPad, which the transform must ignore)
+std::vector<double> input_block(const hpxfft::util::local_layout &l, std::size_t nz)
+{
+    std::vector<double> v(l.in_rows * l.in_row_len);
+    for (std::size_t i = 0; i < l.in_n0; ++i)
+    {
+        for (std::size_t j = 0; j < l.in_n1; ++j)
+        {
+            double *row = v.data() + (i * l.in_n1 + j) * l.in_row_len;
+            for (std::size_t k = 0; k < l.in_row_len; ++k)
+            {
+                row[k] = k < nz ? reference::input_value(l.in_offset + i, l.in_offset1 + j, k) : kPad;
+            }
+        }
+    }
+    return v;
+}
+
+// cudaMemcpy from pageable memory may return before the data has arrived, and the transform runs on a non-blocking
+// stream: wait for the copy
+void upload(double *d, const std::vector<double> &in)
+{
+    check(cudaMemcpy(d, in.data(), in.size() * sizeof(double), cudaMemcpyHostToDevice), "upload");
+    check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
+}
+
+// bytes in use in the default memory pool of the current device (the stream-ordered allocations of the classes)
+std::size_t pool_used()
+{
+    int device = 0;
+    check(cudaGetDevice(&device), "cudaGetDevice");
+    cudaMemPool_t pool;
+    check(cudaDeviceGetDefaultMemPool(&pool, device), "cudaDeviceGetDefaultMemPool");
+    check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
+    std::uint64_t used = 0;
+    check(cudaMemPoolGetAttribute(pool, cudaMemPoolAttrUsedMemCurrent, &used), "cudaMemPoolGetAttribute");
+    return static_cast<std::size_t>(used);
+}
+
+std::size_t free_memory()
+{
+    std::size_t free = 0, total = 0;
+    check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
+    check(cudaMemGetInfo(&free, &total), "cudaMemGetInfo");
+    return free;
+}
+
+// a device buffer of `doubles` doubles holding the input block
+double *make_buffer(const hpxfft::util::local_layout &l, std::size_t nz, std::size_t doubles)
+{
+    double *d = nullptr;
+    check(cudaMalloc(&d, doubles * sizeof(double)), "cudaMalloc");
+    upload(d, input_block(l, nz));
+    return d;
+}
+
+std::size_t output_doubles(const hpxfft::util::local_layout &l) { return 2 * l.out_n0 * l.out_n1 * l.out_n2; }
+
+// the output block of the buffer
+std::vector<double> output_of(const hpxfft::util::local_layout &l, const double *d)
+{
+    std::vector<double> out(output_doubles(l));
+    check(cudaMemcpy(out.data(), d, out.size() * sizeof(double), cudaMemcpyDeviceToHost), "download");
+    return out;
+}
+
+// largest error of the output block against the reference (times `factor`), relative to the largest value; the
+// output indices are (x, y, z) or, transposed, (y, z, x)
+double max_error(const hpxfft::util::local_layout &l,
+                 const std::vector<double> &out,
+                 reference::rfft3 &ref,
+                 double factor = 1.0)
+{
+    double scale = 0.0;
+    for (const auto &c : ref.v)
+    {
+        scale = std::max(scale, std::abs(c));
+    }
+    double worst = 0.0;
+    for (std::size_t i = 0; i < l.out_n0; ++i)
+    {
+        for (std::size_t j = 0; j < l.out_n1; ++j)
+        {
+            for (std::size_t k = 0; k < l.out_n2; ++k)
+            {
+                const std::size_t a = l.out_offset + i, b = l.out_offset1 + j, c = l.out_offset2 + k;
+                const reference::cplx e = factor * (l.transposed ? ref.at(c, a, b) : ref.at(a, b, c));
+                const std::size_t at = 2 * ((i * l.out_n1 + j) * l.out_n2 + k);
+                worst = std::max(worst, std::abs(reference::cplx(out[at], out[at + 1]) - e));
+            }
+        }
+    }
+    return worst / scale;
+}
+
+// the layout the class must report, from the decomposition (and its getters of the transposed blocks)
+template <typename F>
+void check_layout(const F &f,
+                  const hpxfft::util::local_layout &l,
+                  std::size_t nx,
+                  std::size_t ny,
+                  std::size_t nz,
+                  bool transposed)
+{
+    const std::size_t me = hpx::get_locality_id(), nl = hpx::get_num_localities(hpx::launch::sync);
+    const std::size_t dcz = nz / 2 + 1;
+    hpxfft::util::local_layout e;
+    e.in_row_len = 2 * dcz;
+    e.transposed = transposed;
+    if constexpr (std::is_same_v<F, hpxfft::fft3D::distributed::pencil_gpu>)
+    {
+        const std::size_t q = static_cast<std::size_t>(std::sqrt(double(nl)) + 0.5), px = me / q, py = me % q;
+        const std::size_t xl = nx / q, yl = ny / q;
+        const auto zo = hpxfft::util::block_offsets(dcz, q);
+        const std::size_t zl = zo[py + 1] - zo[py];
+        e.in_n0 = xl;
+        e.in_n1 = yl;
+        e.in_offset = px * xl;
+        e.in_offset1 = py * yl;
+        if (transposed)
+        {
+            e.out_n0 = yl;
+            e.out_n1 = zl;
+            e.out_n2 = nx;
+            e.out_offset = px * yl;
+            e.out_offset1 = zo[py];
+        }
+        else
+        {
+            e.out_n0 = xl;
+            e.out_n1 = yl;
+            e.out_n2 = dcz;
+            e.out_offset = e.in_offset;
+            e.out_offset1 = e.in_offset1;
+        }
+        if (f.local_y_count() != yl || f.local_y_offset() != px * yl || f.local_z_count() != zl
+            || f.local_z_offset() != zo[py])
+        {
+            throw std::runtime_error("wrong getters of the transposed blocks");
+        }
+    }
+    else
+    {
+        const std::size_t xl = nx / nl;
+        const auto yo = hpxfft::util::block_offsets(ny, nl);
+        e.in_n0 = xl;
+        e.in_n1 = ny;
+        e.in_offset = me * xl;
+        if (transposed)
+        {
+            e.out_n0 = yo[me + 1] - yo[me];
+            e.out_n1 = dcz;
+            e.out_n2 = nx;
+            e.out_offset = yo[me];
+        }
+        else
+        {
+            e.out_n0 = xl;
+            e.out_n1 = ny;
+            e.out_n2 = dcz;
+            e.out_offset = e.in_offset;
+        }
+        if (f.local_y_count() != yo[me + 1] - yo[me] || f.local_y_offset() != yo[me])
+        {
+            throw std::runtime_error("wrong getters of the transposed block");
+        }
+    }
+    e.in_rows = e.in_n0 * e.in_n1;
+    e.buffer_doubles = std::max(e.in_rows * e.in_row_len, 2 * e.out_n0 * e.out_n1 * e.out_n2);
+    if constexpr (std::is_same_v<F, hpxfft::fft3D::distributed::pencil_gpu>)
+    {
+        // the x pencils (the transposed block) pass through the buffer also for the natural output
+        e.buffer_doubles = std::max(e.buffer_doubles, 2 * f.local_y_count() * f.local_z_count() * nx);
+    }
+    if (l.in_rows != e.in_rows || l.in_row_len != e.in_row_len || l.in_n0 != e.in_n0 || l.in_n1 != e.in_n1
+        || l.in_offset != e.in_offset || l.in_offset1 != e.in_offset1 || l.out_n0 != e.out_n0 || l.out_n1 != e.out_n1
+        || l.out_n2 != e.out_n2 || l.out_offset != e.out_offset || l.out_offset1 != e.out_offset1
+        || l.out_offset2 != 0 || l.transposed != e.transposed || l.buffer_doubles != e.buffer_doubles)
+    {
+        throw std::runtime_error("wrong layout");
+    }
+}
+
+template <typename F>
+std::string run_case(hpx::program_options::variables_map &vm, bool &ok)
+{
+    const std::size_t nx = vm["nx"].as<std::size_t>(), ny = vm["ny"].as<std::size_t>(), nz = vm["nz"].as<std::size_t>();
+    const std::string run = vm["run"].as<std::string>();
+    const std::string mode = vm["mode"].as<std::string>();
+    const bool transposed = vm["transposed"].as<bool>();
+    const std::string expect_what = vm["expect_what"].as<std::string>();
+    const std::size_t me = hpx::get_locality_id();
+    std::string what;
+    int ndev = 0;
+    check(cudaGetDeviceCount(&ndev), "cudaGetDeviceCount");
+    const int device = static_cast<int>(me % ndev);
+    check(cudaSetDevice(device), "cudaSetDevice");
+    reference::rfft3 ref(nx, ny, nz);
+    // the bytes in use in the memory pool before the shape-only initialize
+    const std::size_t pool_before = mode == "inplace" ? pool_used() : 0;
+    F f;
+    f.set_transposed_output(transposed);
+    f.initialize(nx, ny, nz, run, "estimate", device);
+    const hpxfft::util::local_layout l = f.layout();
+    check_layout(f, l, nx, ny, nz, transposed);
+    if (mode == "equal" || mode == "null_stream")
+    {
+        double *d = make_buffer(l, nz, l.buffer_doubles);
+        // null_stream: the legacy default stream is held by a kernel until the transform is done (at most about 10 s);
+        // a kernel, not a host function (CUDA runs the host functions of all streams on one thread)
+        int *release = nullptr;
+        check(cudaHostAlloc(&release, sizeof(int), cudaHostAllocMapped), "cudaHostAlloc");
+        *release = 0;
+        if (mode == "null_stream")
+        {
+            // a first transform loads the kernels (lazy loading of a module waits for running kernels)
+            f.fft_3d_r2c_device(d, l.buffer_doubles).get();
+            upload(d, input_block(l, nz));
+            int *flag = nullptr;
+            check(cudaHostGetDevicePointer(&flag, release, 0), "cudaHostGetDevicePointer");
+            spin_kernel<<<1, 1, 0, cudaStreamLegacy>>>(flag, 10.0);
+            check(cudaGetLastError(), "spin_kernel");
+        }
+        const auto start = std::chrono::steady_clock::now();
+        f.fft_3d_r2c_device(d, l.buffer_doubles).get();
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        *reinterpret_cast<volatile int *>(release) = 1;
+        check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
+        check(cudaFreeHost(release), "cudaFreeHost");
+        const std::vector<double> out = output_of(l, d);
+        check(cudaFree(d), "cudaFree");
+        const double err = max_error(l, out, ref);
+        what = "max_rel_err=" + std::to_string(err);
+        ok = err < 1e-10;
+        if (mode == "null_stream")
+        {
+            what += " seconds=" + std::to_string(seconds);
+            ok = ok && seconds < 5.0;
+        }
+        else
+        {
+            // the host API on the same data: the same bits
+            F h;
+            h.set_transposed_output(transposed);
+            typename F::vector_3d v(l.in_n0, l.in_n1, l.in_row_len);
+            const std::vector<double> in = input_block(l, nz);
+            std::copy(in.begin(), in.end(), v.data());
+            h.initialize(std::move(v), run, "estimate", nz, device);
+            const typename F::vector_3d host_out = h.fft_3d_r2c();
+            const bool same = host_out.size() == out.size()
+                              && std::memcmp(host_out.data(), out.data(), out.size() * sizeof(double)) == 0;
+            what += same ? " bitwise equal to the host API" : " differs from the host API";
+            ok = ok && same;
+        }
+    }
+    else if (mode == "inplace")
+    {
+        // the class allocates its device buffers (work area, scratch, the data buffer of the host API) with
+        // cudaMallocAsync from the default pool: the shape-only initialize has no buffer for the data, the host
+        // initialize has one (at least the input block)
+        const std::size_t device_init = pool_used() - pool_before;
+        std::size_t host_init = 0;
+        {
+            F h;
+            h.set_transposed_output(transposed);
+            typename F::vector_3d v(l.in_n0, l.in_n1, l.in_row_len);
+            const std::size_t before = pool_used();
+            h.initialize(std::move(v), run, "estimate", nz, device);
+            host_init = pool_used() - before;
+        }
+        const std::size_t field = l.in_rows * l.in_row_len * sizeof(double);
+        double *d = make_buffer(l, nz, l.buffer_doubles);
+        f.fft_3d_r2c_device(d, l.buffer_doubles).get();
+        const std::size_t after_first = free_memory(), pool_first = pool_used();
+        double err = max_error(l, output_of(l, d), ref);
+        // again on the same buffer: nothing new is allocated (the rows come from the pool of HPX)
+        upload(d, input_block(l, nz));
+        f.fft_3d_r2c_device(d, l.buffer_doubles).get();
+        const std::size_t after_second = free_memory(), pool_second = pool_used();
+        err = std::max(err, max_error(l, output_of(l, d), ref));
+        check(cudaFree(d), "cudaFree");
+        const long long growth = static_cast<long long>(after_first) - static_cast<long long>(after_second);
+        what = "max_rel_err=" + std::to_string(err) + " device_init=" + std::to_string(device_init)
+               + " host_init=" + std::to_string(host_init) + " field=" + std::to_string(field)
+               + " growth=" + std::to_string(growth) + " pool=" + std::to_string(pool_first) + "/"
+               + std::to_string(pool_second);
+        ok = err < 1e-10 && host_init >= device_init + field && pool_second == pool_first && growth < (2 << 20);
+    }
+    else if (mode == "stream")
+    {
+        cudaStream_t cs;
+        check(cudaStreamCreateWithFlags(&cs, cudaStreamNonBlocking), "cudaStreamCreate");
+        double *d = nullptr, *staging = nullptr;
+        check(cudaMalloc(&d, l.buffer_doubles * sizeof(double)), "cudaMalloc");
+        const std::vector<double> in = input_block(l, nz);
+        check(cudaMalloc(&staging, in.size() * sizeof(double)), "cudaMalloc");
+        upload(staging, in);
+        check(cudaMemset(d, 0, l.buffer_doubles * sizeof(double)), "cudaMemset");
+        check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
+        // before the transform on the stream of the caller: a delay, then the kernel that writes the input
+        check(cudaLaunchHostFunc(
+                  cs, [](void *) { std::this_thread::sleep_for(std::chrono::milliseconds(200)); }, nullptr),
+              "cudaLaunchHostFunc");
+        copy_kernel<<<blocks_of(in.size()), 256, 0, cs>>>(staging, d, in.size());
+        check(cudaGetLastError(), "copy_kernel");
+        hpx::future<void> done = f.fft_3d_r2c_device(d, l.buffer_doubles, cs);
+        // after it: the result times 2, on the same stream, queued before the transform is done
+        const std::size_t out_doubles = output_doubles(l);
+        scale_kernel<<<blocks_of(out_doubles), 256, 0, cs>>>(d, out_doubles, 2.0);
+        check(cudaGetLastError(), "scale_kernel");
+        std::vector<double> out(out_doubles);
+        check(cudaMemcpyAsync(out.data(), d, out_doubles * sizeof(double), cudaMemcpyDeviceToHost, cs), "copy");
+        check(cudaStreamSynchronize(cs), "cudaStreamSynchronize");
+        done.get();
+        check(cudaFree(d), "cudaFree");
+        check(cudaFree(staging), "cudaFree");
+        check(cudaStreamDestroy(cs), "cudaStreamDestroy");
+        const double err = max_error(l, out, ref, 2.0);
+        what = "max_rel_err=" + std::to_string(err);
+        ok = err < 1e-10;
+    }
+    else if (mode == "reuse")
+    {
+        double worst = 0.0;
+        // freed as soon as the future is ready: the result is read with the legacy default stream (not ordered with
+        // the streams of the transform) right before
+        double *d = make_buffer(l, nz, l.buffer_doubles);
+        f.fft_3d_r2c_device(d, l.buffer_doubles).get();
+        worst = std::max(worst, max_error(l, output_of(l, d), ref));
+        check(cudaFree(d), "cudaFree");
+        // a new buffer (with room for either output and to spare), then more transforms on it with the same object,
+        // the output transposed or not in turn
+        f.set_transposed_output(!transposed);
+        const hpxfft::util::local_layout other = f.layout();
+        check_layout(f, other, nx, ny, nz, !transposed);
+        const std::size_t capacity = std::max(l.buffer_doubles, other.buffer_doubles) + 64;
+        d = make_buffer(l, nz, capacity);
+        for (int round = 0; round < 4; ++round)
+        {
+            const hpxfft::util::local_layout &lr = round % 2 == 0 ? other : l;
+            f.set_transposed_output(lr.transposed);
+            if (round > 0)
+            {
+                upload(d, input_block(lr, nz));
+            }
+            f.fft_3d_r2c_device(d, capacity).get();
+            worst = std::max(worst, max_error(lr, output_of(lr, d), ref));
+        }
+        check(cudaFree(d), "cudaFree");
+        what = "max_rel_err=" + std::to_string(worst);
+        ok = worst < 1e-10;
+    }
+    else if (mode == "wrong_device" || mode == "capacity" || mode == "managed")
+    {
+        if (mode == "wrong_device" && ndev < 2)
+        {
+            what = "skipped: one visible device (HPXFFT_TEST_ALL_GPUS=1 on a node with two GPUs)";
+            ok = true;
+        }
+        else
+        {
+            double *d = nullptr;
+            std::size_t capacity = l.buffer_doubles;
+            if (mode == "managed")
+            {
+                check(cudaMallocManaged(&d, capacity * sizeof(double)), "cudaMallocManaged");
+            }
+            else if (mode == "capacity")
+            {
+                check(cudaMalloc(&d, capacity * sizeof(double)), "cudaMalloc");
+                capacity -= 2;
+            }
+            else
+            {
+                check(cudaSetDevice((device + 1) % ndev), "cudaSetDevice");
+                check(cudaMalloc(&d, capacity * sizeof(double)), "cudaMalloc");
+                check(cudaSetDevice(device), "cudaSetDevice");
+            }
+            bool rejected = false;
+            try
+            {
+                f.fft_3d_r2c_device(d, capacity).get();
+                what = "not rejected";
+            }
+            catch (const std::invalid_argument &e)
+            {
+                what = std::string("rejected: ") + e.what();
+                rejected = what.find(expect_what) != std::string::npos;
+            }
+            check(cudaFree(d), "cudaFree");
+            ok = rejected;
+            if (ok)
+            {
+                // a rejected call leaves the object usable
+                d = make_buffer(l, nz, l.buffer_doubles);
+                f.fft_3d_r2c_device(d, l.buffer_doubles).get();
+                const double err = max_error(l, output_of(l, d), ref);
+                check(cudaFree(d), "cudaFree");
+                what += " then max_rel_err=" + std::to_string(err);
+                ok = err < 1e-10;
+            }
+        }
+    }
+    else
+    {
+        throw std::runtime_error("unknown mode " + mode);
+    }
+    return what;
+}
+
+int hpx_main(hpx::program_options::variables_map &vm)
+{
+    const std::string dim = vm["dim"].as<std::string>();
+    const std::size_t me = hpx::get_locality_id();
+    bool ok = false;
+    std::string what;
+    try
+    {
+        if (dim == "slab")
+        {
+            what = run_case<hpxfft::fft3D::distributed::slab_gpu>(vm, ok);
+        }
+        else if (dim == "pencil")
+        {
+            what = run_case<hpxfft::fft3D::distributed::pencil_gpu>(vm, ok);
+        }
+        else
+        {
+            throw std::runtime_error("--dim must be slab or pencil");
+        }
+    }
+    catch (const std::exception &e)
+    {
+        ok = false;
+        what = std::string("exception: ") + e.what();
+    }
+    std::printf("%s locality %zu gpu3d_device %s %zux%zux%zu run=%s transposed=%d mode=%s %s\n",
+                ok ? "PASS" : "FAIL",
+                me,
+                dim.c_str(),
+                vm["nx"].as<std::size_t>(),
+                vm["ny"].as<std::size_t>(),
+                vm["nz"].as<std::size_t>(),
+                vm["run"].as<std::string>().c_str(),
+                int(vm["transposed"].as<bool>()),
+                vm["mode"].as<std::string>().c_str(),
+                what.c_str());
+    std::fflush(stdout);
+    return hpx::finalize();
+}
+}  // namespace
+
+int main(int argc, char **argv)
+{
+    namespace po = hpx::program_options;
+    po::options_description desc("test_distributed_gpu_device_3d");
+    desc.add_options()("dim", po::value<std::string>()->default_value("slab"), "slab | pencil")(
+        "nx", po::value<std::size_t>()->default_value(12), "x")(
+        "ny", po::value<std::size_t>()->default_value(13), "y")(
+        "nz", po::value<std::size_t>()->default_value(10), "z (real values per row)")(
+        "run", po::value<std::string>()->default_value("mailbox"), "mailbox | p2p | all_to_all")(
+        "transposed", po::value<bool>()->default_value(false), "transposed output")(
+        "mode", po::value<std::string>()->default_value("equal"), "see the head of the file")(
+        "expect_what",
+        po::value<std::string>()->default_value(""),
+        "part of the message of the expected std::invalid_argument");
+    hpx::init_params p;
+    p.desc_cmdline = desc;
+    // run hpx_main on every locality
+    p.cfg = { "hpx.run_hpx_main!=1" };
+    return hpx::init(hpx_main, argc, argv, p);
+}

@@ -581,3 +581,132 @@ add_gpu_distributed_test(
   --expect_what=device)
 set_property(TEST gpu_dev_2d_L2_40x37_reject_wrong_device
              PROPERTY ENVIRONMENT HPXFFT_TEST_ALL_GPUS=1)
+
+# the device-resident API of the 3D classes (fft_3d_r2c_device of slab_gpu and
+# pencil_gpu, --dim=slab | pencil), see the head of
+# test_distributed_gpu_device_3d.cu for the modes
+add_executable(test_distributed_gpu_device_3d test_distributed_gpu_device_3d.cu)
+target_link_libraries(
+  test_distributed_gpu_device_3d
+  PRIVATE HPXFFT::hpxfft CUDA::cudart
+  PUBLIC HPX::hpx)
+set_target_properties(test_distributed_gpu_device_3d PROPERTIES CUDA_STANDARD 20)
+if(HPXFFT_CUDA_ARCHITECTURES)
+  set_target_properties(
+    test_distributed_gpu_device_3d
+    PROPERTIES CUDA_ARCHITECTURES "${HPXFFT_CUDA_ARCHITECTURES}")
+endif()
+# test name, localities, then the arguments of the program
+function(add_gpu_device_3d_test name localities)
+  add_gpu_distributed_test(${name} test_distributed_gpu_device_3d ${localities}
+                           ${ARGN})
+endfunction()
+# slab: device API against the host API (bitwise), uneven y blocks: 12x13x10,
+# 40x37x30; a stream of the caller with kernels before and after the transform
+foreach(l 1 2 4)
+  foreach(tr 0 1)
+    foreach(case "12,13,10" "40,37,30")
+      string(REPLACE "," ";" dims ${case})
+      list(GET dims 0 nx)
+      list(GET dims 1 ny)
+      list(GET dims 2 nz)
+      add_gpu_device_3d_test(
+        gpu_dev_3d_slab_L${l}_${nx}x${ny}x${nz}_mailbox_t${tr}_equal ${l}
+        --dim=slab --nx=${nx} --ny=${ny} --nz=${nz} --run=mailbox
+        --transposed=${tr} --mode=equal)
+    endforeach()
+    add_gpu_device_3d_test(
+      gpu_dev_3d_slab_L${l}_12x13x10_p2p_t${tr}_equal ${l} --dim=slab --nx=12
+      --ny=13 --nz=10 --run=p2p --transposed=${tr} --mode=equal)
+    add_gpu_device_3d_test(
+      gpu_dev_3d_slab_L${l}_12x13x10_mailbox_t${tr}_stream ${l} --dim=slab
+      --nx=12 --ny=13 --nz=10 --run=mailbox --transposed=${tr} --mode=stream)
+  endforeach()
+endforeach()
+# pencil on 1, 4, 9 localities (q = 1, 2, 3): uneven z blocks (nz / 2 + 1 = 7)
+foreach(l 1 4 9)
+  foreach(tr 0 1)
+    add_gpu_device_3d_test(
+      gpu_dev_3d_pencil_L${l}_12x12x13_mailbox_t${tr}_equal ${l} --dim=pencil
+      --nx=12 --ny=12 --nz=13 --run=mailbox --transposed=${tr} --mode=equal)
+    add_gpu_device_3d_test(
+      gpu_dev_3d_pencil_L${l}_12x12x13_mailbox_t${tr}_stream ${l} --dim=pencil
+      --nx=12 --ny=12 --nz=13 --run=mailbox --transposed=${tr} --mode=stream)
+  endforeach()
+endforeach()
+foreach(tr 0 1)
+  add_gpu_device_3d_test(
+    gpu_dev_3d_pencil_L4_12x12x13_p2p_t${tr}_equal 4 --dim=pencil --nx=12
+    --ny=12 --nz=13 --run=p2p --transposed=${tr} --mode=equal)
+  # all_to_all: slab from three localities, pencil from q = 3
+  add_gpu_device_3d_test(
+    gpu_dev_3d_slab_L3_12x13x10_all_to_all_t${tr}_equal 3 --dim=slab --nx=12
+    --ny=13 --nz=10 --run=all_to_all --transposed=${tr} --mode=equal)
+  add_gpu_device_3d_test(
+    gpu_dev_3d_pencil_L9_12x12x13_all_to_all_t${tr}_equal 9 --dim=pencil
+    --nx=12 --ny=12 --nz=13 --run=all_to_all --transposed=${tr} --mode=equal)
+endforeach()
+# repeated transforms on one object (exchange epochs, the transposed setting
+# alternating) in every exchange mode
+foreach(case "slab;2;mailbox" "slab;4;mailbox" "slab;2;p2p" "slab;4;p2p"
+             "slab;3;all_to_all" "slab;4;all_to_all" "pencil;4;mailbox"
+             "pencil;4;p2p" "pencil;9;mailbox" "pencil;9;all_to_all")
+  list(GET case 0 dim)
+  list(GET case 1 l)
+  list(GET case 2 run)
+  if(dim STREQUAL "slab")
+    set(size --nx=12 --ny=13 --nz=10)
+    set(size_name 12x13x10)
+  else()
+    set(size --nx=12 --ny=12 --nz=13)
+    set(size_name 12x12x13)
+  endif()
+  foreach(tr 0 1)
+    add_gpu_device_3d_test(
+      gpu_dev_3d_${dim}_L${l}_${size_name}_${run}_t${tr}_reuse ${l}
+      --dim=${dim} ${size} --run=${run} --transposed=${tr} --mode=reuse)
+  endforeach()
+endforeach()
+# no device buffer of the size of the data besides the caller's (one locality
+# per GPU for the growth over repeated transforms, see the 2D cases)
+foreach(tr 0 1)
+  foreach(l 1 2)
+    add_gpu_device_3d_test(
+      gpu_dev_3d_slab_L${l}_64x60x62_mailbox_t${tr}_inplace ${l} --dim=slab
+      --nx=64 --ny=60 --nz=62 --run=mailbox --transposed=${tr} --mode=inplace)
+  endforeach()
+  add_gpu_device_3d_test(
+    gpu_dev_3d_pencil_L1_64x60x62_mailbox_t${tr}_inplace 1 --dim=pencil
+    --nx=64 --ny=60 --nz=62 --run=mailbox --transposed=${tr} --mode=inplace)
+endforeach()
+# nullptr stream: the internal stream, not the legacy default stream (one
+# locality only, see the 2D case: the TCP parcelport stages device rows with
+# thrust::copy on the legacy default stream)
+foreach(dim slab pencil)
+  add_gpu_device_3d_test(
+    gpu_dev_3d_${dim}_L1_12x12x13_mailbox_null_stream 1 --dim=${dim} --nx=12
+    --ny=12 --nz=13 --run=mailbox --transposed=1 --mode=null_stream)
+endforeach()
+# rejected buffers (std::invalid_argument with --expect_what in its message on
+# every locality; the object stays usable): too small for the transposed block
+# (larger than the input on the first localities with these sizes), managed
+# memory, memory of another GPU (needs two visible GPUs, passes without the
+# check on one)
+foreach(case "slab;2;12x13x10;--nx=12;--ny=13;--nz=10"
+             "pencil;4;12x12x13;--nx=12;--ny=12;--nz=13")
+  list(GET case 0 dim)
+  list(GET case 1 l)
+  list(GET case 2 size_name)
+  list(SUBLIST case 3 3 size)
+  add_gpu_device_3d_test(
+    gpu_dev_3d_${dim}_L${l}_${size_name}_reject_capacity ${l} --dim=${dim}
+    ${size} --run=mailbox --transposed=1 --mode=capacity --expect_what=capacity)
+  add_gpu_device_3d_test(
+    gpu_dev_3d_${dim}_L${l}_${size_name}_reject_managed ${l} --dim=${dim}
+    ${size} --run=mailbox --mode=managed --expect_what=managed)
+  add_gpu_device_3d_test(
+    gpu_dev_3d_${dim}_L${l}_${size_name}_reject_wrong_device ${l} --dim=${dim}
+    ${size} --run=mailbox --mode=wrong_device --expect_what=device)
+  set_property(TEST gpu_dev_3d_${dim}_L${l}_${size_name}_reject_wrong_device
+               PROPERTY ENVIRONMENT HPXFFT_TEST_ALL_GPUS=1)
+endforeach()
