@@ -609,6 +609,16 @@ add_gpu_distributed_test(
   --transposed=1
   --mode=capacity
   --expect_what=capacity)
+# a transform and an initialize while a transform of the object runs: rejected
+add_gpu_distributed_test(
+  gpu_dev_2d_L2_40x37_mailbox_concurrent
+  test_distributed_gpu_device
+  2
+  --dim=2d
+  --nx=40
+  --ny=37
+  --run=mailbox
+  --mode=concurrent)
 # one locality fails after its exchanges finished (test hook): its peers complete
 # the transform and end the next one with its error instead of waiting for it
 foreach(case "2;1" "4;2")

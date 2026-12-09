@@ -98,8 +98,8 @@ hold `buffer_doubles` doubles, the larger of the input and the output block (pen
 the transposed block, which pass through the buffer for either output): with uneven splits the transposed block is
 larger than the input on the first localities. It must be plain device memory (`cudaMalloc` / `cudaMallocAsync`) on the
 GPU of the object, 16 byte aligned; host, managed or other-device memory and a too small capacity give
-`std::invalid_argument` before any communication. Rejections: a call before `initialize` and a call while another
-transform of the object runs give `std::logic_error` on that locality only (nothing is sent, the object and the running
+`std::invalid_argument` before any communication. Rejections: a call before `initialize` and a call (or an `initialize`)
+while another transform of the object runs give `std::logic_error` on that locality only (nothing is sent, the object and the running
 transform stay as they are; under correct use they occur alike on every locality). The checks of the buffer and the
 stream, and the refusal of an object whose previous transform failed, are per locality and may differ between
 localities: with `mailbox` such a rejection fails the transform (the peers get a failure marker, their transform

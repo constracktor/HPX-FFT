@@ -20,7 +20,8 @@
 
 namespace hpxfft::util
 {
-// One transform at a time per object: std::logic_error if another one of the same object runs.
+// One transform at a time per object, and no initialize while one runs: std::logic_error if another call of the same
+// object holds the guard.
 class busy_guard
 {
   public:
@@ -162,7 +163,7 @@ hpx::future<void> device_transform(std::atomic<bool> &busy,
                                    CheckArguments &&check_arguments,
                                    Run &&run)
 {
-    // first: the flags below are read by one call at a time
+    // first: initialize, which writes the flags below, takes the same guard
     const busy_guard guard(busy, what);
     if (!initialized)
     {

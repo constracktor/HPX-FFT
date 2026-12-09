@@ -14,6 +14,8 @@
 //                (cudaStreamPerThread)   rejected with std::invalid_argument (--expect_what in the message) on every
 //                locality; mailbox: the object then refuses transforms until a new initialize, p2p / all_to_all: it
 //                stays usable
+//   concurrent   a second transform and an initialize while a transform of the object waits in the exchange
+//                (locality 0; locality 1 starts late): std::logic_error, the running transform completes
 //   fail_after   --fail_locality fails after its exchanges finished (test hook): its peers complete the transform and
 //                end the next one with its error (mailbox: failure markers sent after finish) in bounded time
 //   reject_one   only --fail_locality rejects its buffer (too small): its peers end their transform with an error
@@ -31,6 +33,8 @@
 #include <cstring>
 #include <cuda_runtime.h>
 #include <hpx/hpx_init.hpp>
+#include <hpx/include/async.hpp>
+#include <hpx/include/threads.hpp>
 #include <hpx/modules/program_options.hpp>
 #include <stdexcept>
 #include <string>
@@ -445,6 +449,48 @@ int hpx_main(hpx::program_options::variables_map &vm)
                     ok = usable_after_rejection(f, l, ref, nx, ny, run, transposed, device, what);
                 }
             }
+        }
+        else if (mode == "concurrent")
+        {
+            // locality 0 starts a transform on another HPX thread, locality 1 its own one a second later: meanwhile the
+            // transform of locality 0 waits in the exchange. A second transform and an initialize of the same object
+            // are rejected there (std::logic_error) and leave the running transform alone, which then completes.
+            double *d = make_buffer(l, ny, l.buffer_doubles);
+            double *other = make_buffer(l, ny, l.buffer_doubles);
+            bool rejections_ok = true;
+            if (me == 0)
+            {
+                hpx::future<hpx::future<void>> running =
+                    hpx::async([&f, d, &l] { return f.fft_2d_r2c_device(d, l.buffer_doubles); });
+                hpx::this_thread::sleep_for(std::chrono::milliseconds(300));
+                auto refused = [&what](auto &&call)
+                {
+                    try
+                    {
+                        call();
+                        what += " not refused;";
+                        return false;
+                    }
+                    catch (const std::logic_error &e)
+                    {
+                        what += std::string(" refused: ") + e.what() + ";";
+                        return std::string(e.what()).find("another transform") != std::string::npos;
+                    }
+                };
+                rejections_ok = refused([&] { f.fft_2d_r2c_device(other, l.buffer_doubles).get(); });
+                rejections_ok = refused([&] { f.initialize(nx, ny, run, "estimate", device); }) && rejections_ok;
+                running.get().get();
+            }
+            else
+            {
+                hpx::this_thread::sleep_for(std::chrono::seconds(1));
+                f.fft_2d_r2c_device(d, l.buffer_doubles).get();
+            }
+            const double err = max_error(l, output_of(l, d), ref, nx);
+            check(cudaFree(d), "cudaFree");
+            check(cudaFree(other), "cudaFree");
+            what += " max_rel_err=" + std::to_string(err);
+            ok = rejections_ok && err < 1e-10;
         }
         else if (mode == "fail_after")
         {

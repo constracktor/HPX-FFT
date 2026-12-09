@@ -282,6 +282,8 @@ void hpxfft::fft3D::distributed::slab_gpu::initialize(
     const int device)
 {
     impl &m = *impl_;
+    // not while a transform of this object runs (std::logic_error, on this locality only)
+    const hpxfft::util::busy_guard busy(m.busy, "initialize of the 3D GPU slab");
     m.ready = false;
     m.initialized = false;
     // reject an unsupported run flag before any collective operation (the flag is the same on all localities)
@@ -318,6 +320,8 @@ void hpxfft::fft3D::distributed::slab_gpu::initialize(const std::size_t nx,
                                                       const int device)
 {
     impl &m = *impl_;
+    // not while a transform of this object runs (std::logic_error, on this locality only)
+    const hpxfft::util::busy_guard busy(m.busy, "initialize of the 3D GPU slab");
     m.ready = false;
     m.initialized = false;
     hpxfft::util::check_comm_flag(COMM_FLAG, { "p2p", "all_to_all", "mailbox" }, "the 3D GPU slab");

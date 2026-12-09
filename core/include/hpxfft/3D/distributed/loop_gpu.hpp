@@ -82,8 +82,8 @@ struct slab_gpu
     // the transform. Collective (every locality calls it, on an HPX thread, with the same transposed setting): it
     // suspends in the exchanges and returns once all its work is queued; the future is ready when the stream has
     // passed the end of the transform. The caller keeps the buffer alive (and does not touch it from other streams)
-    // until then. Any number of transforms per initialize, one at a time per object (a call while another one of
-    // the same object runs: std::logic_error, on this locality only). If a transform throws, the contents of the
+    // until then. Any number of transforms per initialize, one at a time per object (a call or an initialize while
+    // a transform of the same object runs: std::logic_error, on this locality only). If a transform throws, the contents of the
     // buffer are undefined and the object is unusable until the next initialize (std::logic_error). The rejection of
     // the buffer or the stream is per locality: with the mailbox exchange it fails the transform (the peers are told,
     // the object needs a new initialize), with p2p and all_to_all the object stays usable and the peers wait (see
