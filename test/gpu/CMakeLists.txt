@@ -422,3 +422,162 @@ add_gpu_all_devices_test(
   --ny=13
   --nz=10
   --run=all_to_all)
+
+# the device-resident API of the 2D class (fft_2d_r2c_device on a buffer of the
+# caller), see the head of test_distributed_gpu_device.cu for the modes. nvcc:
+# the caller's kernels of the stream case
+add_executable(test_distributed_gpu_device test_distributed_gpu_device.cu)
+target_link_libraries(
+  test_distributed_gpu_device
+  PRIVATE HPXFFT::hpxfft CUDA::cudart
+  PUBLIC HPX::hpx)
+set_target_properties(test_distributed_gpu_device PROPERTIES CUDA_STANDARD 20)
+if(HPXFFT_CUDA_ARCHITECTURES)
+  set_target_properties(
+    test_distributed_gpu_device
+    PROPERTIES CUDA_ARCHITECTURES "${HPXFFT_CUDA_ARCHITECTURES}")
+endif()
+# device API against the host API (bitwise), uneven splits: 40x37 (19 y
+# frequencies), 8x14 (8)
+foreach(l 1 2 4)
+  foreach(case "40,37" "8,14")
+    string(REPLACE "," ";" dims ${case})
+    list(GET dims 0 nx)
+    list(GET dims 1 ny)
+    foreach(tr 0 1)
+      add_gpu_distributed_test(
+        gpu_dev_2d_L${l}_${nx}x${ny}_mailbox_t${tr}_equal
+        test_distributed_gpu_device
+        ${l}
+        --dim=2d
+        --nx=${nx}
+        --ny=${ny}
+        --run=mailbox
+        --transposed=${tr}
+        --mode=equal)
+    endforeach()
+  endforeach()
+  foreach(tr 0 1)
+    add_gpu_distributed_test(
+      gpu_dev_2d_L${l}_40x37_p2p_t${tr}_equal
+      test_distributed_gpu_device
+      ${l}
+      --dim=2d
+      --nx=40
+      --ny=37
+      --run=p2p
+      --transposed=${tr}
+      --mode=equal)
+    # a stream of the caller with kernels before and after the transform
+    add_gpu_distributed_test(
+      gpu_dev_2d_L${l}_40x37_mailbox_t${tr}_stream
+      test_distributed_gpu_device
+      ${l}
+      --dim=2d
+      --nx=40
+      --ny=37
+      --run=mailbox
+      --transposed=${tr}
+      --mode=stream)
+  endforeach()
+endforeach()
+# repeated transforms on one object (exchange epochs) in every exchange mode
+foreach(case "2;mailbox;40" "4;mailbox;40" "2;p2p;40" "4;p2p;40"
+             "3;all_to_all;39" "4;all_to_all;40")
+  list(GET case 0 l)
+  list(GET case 1 run)
+  list(GET case 2 nx)
+  foreach(tr 0 1)
+    add_gpu_distributed_test(
+      gpu_dev_2d_L${l}_${nx}x37_${run}_t${tr}_reuse
+      test_distributed_gpu_device
+      ${l}
+      --dim=2d
+      --nx=${nx}
+      --ny=37
+      --run=${run}
+      --transposed=${tr}
+      --mode=reuse)
+  endforeach()
+endforeach()
+foreach(tr 0 1)
+  add_gpu_distributed_test(
+    gpu_dev_2d_L3_12x14_all_to_all_t${tr}_equal
+    test_distributed_gpu_device
+    3
+    --dim=2d
+    --nx=12
+    --ny=14
+    --run=all_to_all
+    --transposed=${tr}
+    --mode=equal)
+endforeach()
+# no device buffer of the size of the data besides the caller's (the bytes in
+# use in the memory pool; cudaMemGetInfo for the growth over repeated
+# transforms: one locality per GPU, so at most two localities on a node with
+# two GPUs)
+foreach(l 1 2)
+  foreach(tr 0 1)
+    add_gpu_distributed_test(
+      gpu_dev_2d_L${l}_256x250_mailbox_t${tr}_inplace
+      test_distributed_gpu_device
+      ${l}
+      --dim=2d
+      --nx=256
+      --ny=250
+      --run=mailbox
+      --transposed=${tr}
+      --mode=inplace)
+  endforeach()
+endforeach()
+# nullptr stream: the internal stream, not the legacy default stream. One
+# locality only: when HPX stages device rows through the host (the TCP
+# parcelport of these tests) it copies them with thrust::copy on the legacy
+# default stream, so the exchange itself waits for work there
+add_gpu_distributed_test(
+  gpu_dev_2d_L1_40x37_mailbox_null_stream
+  test_distributed_gpu_device
+  1
+  --dim=2d
+  --nx=40
+  --ny=37
+  --run=mailbox
+  --transposed=1
+  --mode=null_stream)
+# rejected buffers (std::invalid_argument with --expect_what in its message on
+# every locality; the object stays usable): too small for the transposed block,
+# managed memory, memory of another GPU (needs two visible GPUs, passes without
+# the check on one)
+add_gpu_distributed_test(
+  gpu_dev_2d_L2_40x37_reject_capacity
+  test_distributed_gpu_device
+  2
+  --dim=2d
+  --nx=40
+  --ny=37
+  --run=mailbox
+  --transposed=1
+  --mode=capacity
+  --expect_what=capacity)
+add_gpu_distributed_test(
+  gpu_dev_2d_L2_40x37_reject_managed
+  test_distributed_gpu_device
+  2
+  --dim=2d
+  --nx=40
+  --ny=37
+  --run=mailbox
+  --mode=managed
+  --expect_what=managed)
+add_gpu_distributed_test(
+  gpu_dev_2d_L2_40x37_reject_wrong_device
+  test_distributed_gpu_device
+  2
+  --dim=2d
+  --nx=40
+  --ny=37
+  --run=mailbox
+  --mode=wrong_device
+  --expect_what=device)
+set_property(TEST gpu_dev_2d_L2_40x37_reject_wrong_device
+             PROPERTY ENVIRONMENT HPXFFT_TEST_ALL_GPUS=1)
