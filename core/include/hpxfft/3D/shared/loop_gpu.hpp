@@ -11,6 +11,7 @@
 #include "../../util/vector_3d.hpp"  // for hpxfft::util::vector_3d
 #include <hpx/future.hpp>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
@@ -46,6 +47,16 @@ struct loop_gpu
     // Host in, host out; one transform per initialize (std::logic_error otherwise).
     vector_3d fft_3d_r2c();
 
+    // Device resident variant: upload() copies the input of initialize to the GPU, fft_3d_r2c_device() transforms it
+    // there and download() brings the result back; the three steps are asynchronous on the stream of the object and
+    // ordered by it. The futures become ready when the stream has passed the step. Every fft_3d_r2c_device needs its
+    // own upload (the transform is in place: a second one without upload throws std::logic_error); upload may be
+    // repeated, it copies the input of initialize again. The future of download owns the result and the timings it
+    // records: the object may be destroyed before it is ready.
+    hpx::future<void> upload();
+    hpx::future<void> fft_3d_r2c_device();
+    hpx::future<vector_3d> download();
+
     // keys: plan, plan_flops, h2d, first_fftw (z), second_fftw (y), third_fftw (x), d2h, total (CUDA events)
     real get_measurement(const std::string &name) const;
 
@@ -63,12 +74,15 @@ struct loop_gpu
     hpxfft::util::device_buffer<double> d_values_;
     vector_3d host_values_;
     hpxfft::util::cuda_event ev_start_, ev_h2d_, ev_z_, ev_y_, ev_x_, ev_d2h_;
-    std::map<std::string, real> measurements_;
+    // shared with the continuation of download (it records the timings, possibly after the object is gone)
+    std::shared_ptr<std::map<std::string, real>> measurements_ = std::make_shared<std::map<std::string, real>>();
     hpxfft::util::cuda_polling polling_;
     bool fused_ = true;
     // the mode of the plans the last initialize made (fused_ may change after the transform)
     bool fused_planned_ = true;
     bool ready_ = false;
+    bool uploaded_ = false;
+    bool transformed_ = false;
 };
 }  // namespace hpxfft::fft3D::shared
 #endif  // hpxfft_shared_loop_gpu_3D_H_INCLUDED

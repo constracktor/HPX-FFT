@@ -69,8 +69,9 @@ plans (strided plans on the columns, no transpose on one GPU), CUDA kernels pack
 the localities (one GPU per locality) exchange `hpx::thrust::device_vector` rows over HPX parcels. The classes keep the
 data layouts and the uneven blocks of the CPU classes:
 
-- `hpxfft::fft2D::shared::loop_gpu` and `hpxfft::fft3D::shared::loop_gpu`: one GPU, host in/out (2D also has the device
-  resident `upload()` / `fft_2d_r2c_device()` / `download()`).
+- `hpxfft::fft2D::shared::loop_gpu` and `hpxfft::fft3D::shared::loop_gpu`: one GPU, host in/out, and the device
+  resident `upload()` / `fft_2d_r2c_device()` / `download()` (3D: `fft_3d_r2c_device()`), asynchronous on the stream of
+  the object.
 - `hpxfft::fft2D::distributed::loop_gpu`, `hpxfft::fft3D::distributed::slab_gpu` and
   `hpxfft::fft3D::distributed::pencil_gpu`: one GPU per locality; `initialize` takes `"mailbox"`, `"p2p"` or `"all_to_all"` as
   COMM_FLAG (a barrier after the upload, `set_synchronize_after_upload`, is a benchmarking aid), and the transposed output (`set_transposed_output`) skips the exchanges back.

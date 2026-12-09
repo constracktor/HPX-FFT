@@ -12,6 +12,8 @@ void hpxfft::fft3D::shared::loop_gpu::initialize(
     vector_3d values_vec, const std::string /*PLAN_FLAG*/, const std::size_t nz, const int device)
 {
     ready_ = false;
+    uploaded_ = false;
+    transformed_ = false;
     host_values_ = std::move(values_vec);
     if (host_values_.n_z() % 2 != 0)
     {
@@ -102,67 +104,138 @@ void hpxfft::fft3D::shared::loop_gpu::initialize(
     }
     d_values_ = hpxfft::util::device_buffer<double>(host_values_.size(), stream_.get());
     HPXFFT_CUDA_CHECK(cudaStreamSynchronize(stream_.get()));
-    measurements_["plan"] = t.elapsed();
-    measurements_["plan_flops"] =
+    (*measurements_)["plan"] = t.elapsed();
+    (*measurements_)["plan_flops"] =
         fused_planned_ ? fft_nd_.flops() : fft_z_.flops() + dim_c_x_ * fft_y_.flops() + fft_x_.flops();
+    uploaded_ = false;
+    transformed_ = false;
     ready_ = true;
+}
+
+hpx::future<void> hpxfft::fft3D::shared::loop_gpu::upload()
+{
+    if (!ready_)
+    {
+        throw std::logic_error("upload of the 3D shared GPU loop needs a preceding initialize");
+    }
+    const hpxfft::util::device_guard guard(device_);
+    ev_start_.record(stream_.get());
+    HPXFFT_CUDA_CHECK(cudaMemcpyAsync(
+        d_values_.data(),
+        host_values_.data(),
+        host_values_.size() * sizeof(real),
+        cudaMemcpyHostToDevice,
+        stream_.get()));
+    ev_h2d_.record(stream_.get());
+    uploaded_ = true;
+    return hpx::cuda::experimental::detail::get_future_with_event(stream_.get(), device_);
+}
+
+hpx::future<void> hpxfft::fft3D::shared::loop_gpu::fft_3d_r2c_device()
+{
+    if (!uploaded_)
+    {
+        throw std::logic_error("fft_3d_r2c_device of the 3D shared GPU loop needs a preceding upload");
+    }
+    const hpxfft::util::device_guard guard(device_);
+    cudaStream_t s = stream_.get();
+    auto *z_values = reinterpret_cast<cufftDoubleComplex *>(d_values_.data());
+    // in place: the uploaded input is consumed, a second transform needs a new upload
+    uploaded_ = false;
+    if (fused_planned_)
+    {
+        fft_nd_.execute(d_values_.data(), z_values);
+        ev_z_.record(s);
+        ev_y_.record(s);
+        ev_x_.record(s);
+    }
+    else
+    {
+        fft_z_.execute(d_values_.data(), z_values);
+        ev_z_.record(s);
+        // one execution of the y plan per x plane of dim_c_y_ * dim_c_z_ complex values
+        for (std::size_t x = 0; x < dim_c_x_; ++x)
+        {
+            cufftDoubleComplex *plane = z_values + x * dim_c_y_ * dim_c_z_;
+            fft_y_.execute(plane, plane);
+        }
+        ev_y_.record(s);
+        fft_x_.execute(z_values, z_values);
+        ev_x_.record(s);
+    }
+    transformed_ = true;
+    return hpx::cuda::experimental::detail::get_future_with_event(s, device_);
+}
+
+hpx::future<hpxfft::fft3D::shared::loop_gpu::vector_3d> hpxfft::fft3D::shared::loop_gpu::download()
+{
+    if (!transformed_)
+    {
+        throw std::logic_error("download of the 3D shared GPU loop needs a preceding fft_3d_r2c_device");
+    }
+    const hpxfft::util::device_guard guard(device_);
+    // the transform is over: the result is moved out of the object
+    ready_ = false;
+    uploaded_ = false;
+    transformed_ = false;
+    cudaStream_t s = stream_.get();
+    HPXFFT_CUDA_CHECK(cudaMemcpyAsync(
+        host_values_.data(), d_values_.data(), host_values_.size() * sizeof(real), cudaMemcpyDeviceToHost, s));
+    ev_d2h_.record(s);
+    auto ready = hpx::cuda::experimental::detail::get_future_with_event(s, device_);
+    // the continuation owns what it needs (not `this`): the result buffer the copy writes, the events of the timings,
+    // the map they go to and a reference of the event polling. The object may be destroyed before it runs; its stream
+    // then finishes the copy first (the stream synchronizes on destruction). The next initialize creates new events.
+    struct pending
+    {
+        vector_3d result;
+        hpxfft::util::cuda_event start, h2d, z, y, x, d2h;
+        std::shared_ptr<std::map<std::string, real>> measurements;
+        hpxfft::util::cuda_polling polling;
+    };
+    auto state = std::make_shared<pending>(pending{ std::move(host_values_),
+                                                    std::move(ev_start_),
+                                                    std::move(ev_h2d_),
+                                                    std::move(ev_z_),
+                                                    std::move(ev_y_),
+                                                    std::move(ev_x_),
+                                                    std::move(ev_d2h_),
+                                                    measurements_,
+                                                    hpxfft::util::cuda_polling::acquire() });
+    return ready.then(
+        [state](hpx::future<void> &&f)
+        {
+            f.get();
+            using ev = hpxfft::util::cuda_event;
+            auto &m = *state->measurements;
+            m["h2d"] = ev::elapsed(state->start, state->h2d);
+            m["first_fftw"] = ev::elapsed(state->h2d, state->z);
+            m["second_fftw"] = ev::elapsed(state->z, state->y);
+            m["third_fftw"] = ev::elapsed(state->y, state->x);
+            m["d2h"] = ev::elapsed(state->x, state->d2h);
+            m["total"] = ev::elapsed(state->start, state->d2h);
+            return std::move(state->result);
+        });
 }
 
 hpxfft::fft3D::shared::loop_gpu::vector_3d hpxfft::fft3D::shared::loop_gpu::fft_3d_r2c()
 {
     hpxfft::util::begin_transform(ready_, "fft_3d_r2c of the 3D shared GPU loop");
-    // page-locked for the two copies (see host_registration.hpp), until the stream is done with it
+    // the three steps run back to back on the stream: wait only once, for the last one
+    ready_ = true;
+    // page-locked for the two copies (see host_registration.hpp), until the stream is done with it; the asynchronous
+    // upload() / download() keep pageable copies
     const hpxfft::util::host_registration pinned(host_values_.data(), host_values_.size() * sizeof(real), stream_.get());
-    hpx::future<void> done;
-    {
-        // the device only while the work is enqueued: the wait below may resume on another worker thread
-        const hpxfft::util::device_guard guard(device_);
-        cudaStream_t s = stream_.get();
-        auto *z_values = reinterpret_cast<cufftDoubleComplex *>(d_values_.data());
-        ev_start_.record(s);
-        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(
-            d_values_.data(), host_values_.data(), host_values_.size() * sizeof(real), cudaMemcpyHostToDevice, s));
-        ev_h2d_.record(s);
-        if (fused_planned_)
-        {
-            fft_nd_.execute(d_values_.data(), z_values);
-            ev_z_.record(s);
-            ev_y_.record(s);
-            ev_x_.record(s);
-        }
-        else
-        {
-            fft_z_.execute(d_values_.data(), z_values);
-            ev_z_.record(s);
-            // one execution of the y plan per x plane of dim_c_y_ * dim_c_z_ complex values
-            for (std::size_t x = 0; x < dim_c_x_; ++x)
-            {
-                cufftDoubleComplex *plane = z_values + x * dim_c_y_ * dim_c_z_;
-                fft_y_.execute(plane, plane);
-            }
-            ev_y_.record(s);
-            fft_x_.execute(z_values, z_values);
-            ev_x_.record(s);
-        }
-        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(
-            host_values_.data(), d_values_.data(), host_values_.size() * sizeof(real), cudaMemcpyDeviceToHost, s));
-        ev_d2h_.record(s);
-        done = hpx::cuda::experimental::detail::get_future_with_event(s, device_);
-    }
-    done.get();
-    using ev = hpxfft::util::cuda_event;
-    measurements_["h2d"] = ev::elapsed(ev_start_, ev_h2d_);
-    measurements_["first_fftw"] = ev::elapsed(ev_h2d_, ev_z_);
-    measurements_["second_fftw"] = ev::elapsed(ev_z_, ev_y_);
-    measurements_["third_fftw"] = ev::elapsed(ev_y_, ev_x_);
-    measurements_["d2h"] = ev::elapsed(ev_x_, ev_d2h_);
-    measurements_["total"] = ev::elapsed(ev_start_, ev_d2h_);
-    return std::move(host_values_);
+    upload();
+    fft_3d_r2c_device();
+    return download().get();
 }
 
 hpxfft::real hpxfft::fft3D::shared::loop_gpu::get_measurement(const std::string &name) const
 {
-    return hpxfft::util::get_measurement(measurements_, name);
+    // a moved-from object has no map
+    static const std::map<std::string, real> none;
+    return hpxfft::util::get_measurement(measurements_ ? *measurements_ : none, name);
 }
 
 void hpxfft::fft3D::shared::loop_gpu::write_plans_to_file(std::string file_path)

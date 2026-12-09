@@ -141,6 +141,77 @@ int entrypoint(int, char **)
         CHECK(text.find("not planned") == std::string::npos);
         std::filesystem::remove(path);
     }
+    // the device resident steps: the same result as the host path, in both plan modes; steps in order; a second
+    // transform needs a new upload; the future of download owns the result, the object may be gone before it is ready
+    {
+        const std::size_t nx = 6, ny = 5, nz = 8, dcz = nz / 2 + 1;
+        auto make_input = [&]
+        {
+            vector_3d input(nx, ny, 2 * dcz, 0.0);
+            for (std::size_t x = 0; x < nx; ++x)
+            {
+                for (std::size_t y = 0; y < ny; ++y)
+                {
+                    for (std::size_t z = 0; z < nz; ++z)
+                    {
+                        input(x, y, z) = reference::input_value(x, y, z);
+                    }
+                }
+            }
+            return input;
+        };
+        reference::rfft3 ref(nx, ny, nz);
+        auto max_error = [&](const vector_3d &out)
+        {
+            double e = 0.0;
+            for (std::size_t x = 0; x < nx; ++x)
+            {
+                for (std::size_t y = 0; y < ny; ++y)
+                {
+                    for (std::size_t z = 0; z < dcz; ++z)
+                    {
+                        e = std::max(
+                            e, std::abs(reference::cplx(out(x, y, 2 * z), out(x, y, 2 * z + 1)) - ref.at(x, y, z)));
+                    }
+                }
+            }
+            return e;
+        };
+        for (const bool fused : { true, false })
+        {
+            INFO("mode: " << (fused ? "fused" : "separate plans"));
+            loop_gpu fft;
+            fft.set_fused_plan(fused);
+            CHECK_THROWS_AS(fft.upload(), std::logic_error);
+            fft.initialize(make_input(), "estimate", nz);
+            CHECK_THROWS_AS(fft.fft_3d_r2c_device(), std::logic_error);
+            CHECK_THROWS_AS(fft.download(), std::logic_error);
+            fft.upload().get();
+            fft.fft_3d_r2c_device().get();
+            CHECK_THROWS_AS(fft.fft_3d_r2c_device(), std::logic_error);
+            // a repeated upload copies the input of initialize again
+            fft.upload().get();
+            fft.fft_3d_r2c_device().get();
+            CHECK(max_error(fft.download().get()) < 1e-9);
+            for (const char *key : { "h2d", "first_fftw", "second_fftw", "third_fftw", "d2h", "total" })
+            {
+                CHECK(fft.get_measurement(key) >= 0.0);
+            }
+            // one transform per initialize: the host path is closed after download
+            CHECK_THROWS_AS(fft.fft_3d_r2c(), std::logic_error);
+            CHECK_THROWS_AS(fft.upload(), std::logic_error);
+            // and a new initialize opens it again
+            fft.initialize(make_input(), "estimate", nz);
+            CHECK(max_error(fft.fft_3d_r2c()) < 1e-9);
+        }
+        std::optional<loop_gpu> fft(std::in_place);
+        fft->initialize(make_input(), "estimate", nz);
+        fft->upload();
+        fft->fft_3d_r2c_device();
+        hpx::future<vector_3d> result = fft->download();
+        fft.reset();
+        CHECK(max_error(result.get()) < 1e-9);
+    }
     entrypoint_completed = true;
     return hpx::finalize();
 }
