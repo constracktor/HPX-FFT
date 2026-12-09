@@ -303,52 +303,33 @@ hpxfft::fft3D::distributed::vector_3d hpxfft::fft3D::distributed::loop::slab::ff
     /////////////////////////////////////////////////////////////////
     // first dimension
     auto start_total = t_.now();
-    // first loop over x
+    // z-FFTs, permute (x-y-z -> x-z-y), y-FFTs and the split of one x-slice in one task: the slice stays in cache.
+    // The phases are not timed separately: first_fftw holds the whole phase, first_permute and second_fftw are 0.
     hpx::experimental::for_loop(
         hpx::execution::par,
         0,
         n_x_local_,
         [&](auto i)
         {
-            // second loop over y
             for (std::size_t j = 0; j < dim_c_y_; j++)
             {
                 // fft for z direction
                 fft_1d_r2c_inplace(i, j);
             }
-        });
-    // first permute and second fft can all happen locally
-    auto start_first_permute = t_.now();
-    hpx::experimental::for_loop(
-        hpx::execution::par,
-        0,
-        n_x_local_,
-        [&](auto i)
-        {
-            // permute second and third dimension x-y-z -> x-z-y
+            // dimensions x y z -> x z y
             permute_distributed_x_z_y(i, 0);
-        });
-    // dimesions are now x z y
-    auto start_second_fft = t_.now();
-    // first loop over x
-    hpx::experimental::for_loop(
-        hpx::execution::par,
-        0,
-        n_x_local_,
-        [&](auto i)
-        {
-            // second loop over z
             for (std::size_t j = 0; j < dim_c_z_; j++)
             {
                 // fft for y direction
                 fft_1d_c2c_y_inplace(i, j);
             }
-            // rearrange the slice for the communication step (split along the third dimension, y) while it is still
-            // in cache (fused with the FFTs)
+            // rearrange the slice for the communication step (split along the third dimension, y)
             split_permuted_vec(i);
         });
+    const auto start_first_permute = t_.now();
+    const auto start_second_fft = start_first_permute;
+    const auto start_first_split = start_first_permute;
     // the split is part of the FFT task: first_split is 0
-    auto start_first_split = t_.now();
     // communication for FFT in third dimension
     auto start_first_comm = t_.now();
     if (COMM_FLAG_ == "scatter")
