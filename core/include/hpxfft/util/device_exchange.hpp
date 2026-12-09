@@ -112,6 +112,10 @@ class device_exchange
         site_to_locality = std::move(site_to_locality_);
         open = mailbox_mode;
         failed = false;
+        broken = false;
+        in_transform = false;
+        begun = false;
+        epoch = 0;
         if (site_to_locality.empty())
         {
             for (std::size_t i = 0; i < num_localities; ++i)
@@ -144,8 +148,62 @@ class device_exchange
         recv_streams.clear();
     }
 
+    // Phases of one transform: exchange(phase) takes phase < max_phases.
+    static constexpr std::size_t max_phases = 8;
+
+    // Starts a transform on the exchange (collective: every site calls it once per transform, before its first
+    // exchange). The first transform after initialize keeps the epoch 0, every further one takes the next epoch: the
+    // exchanges of a transform carry the tag epoch * max_phases + phase (mailbox phase, channel tag, all_to_all
+    // generation - 1), so rows of different transforms never meet, and the mailbox exchange is reopened for the
+    // failure markers. Without begin the exchange runs one transform per initialize (epoch 0) as before. Throws
+    // std::logic_error if the previous transform neither finished nor failed, or after a failure (fail(): initialize
+    // again).
+    void begin()
+    {
+        if (broken)
+        {
+            throw std::logic_error("device_exchange: a transform failed on this exchange, initialize it again");
+        }
+        if (in_transform)
+        {
+            throw std::logic_error("device_exchange: begin before the previous transform finished");
+        }
+        if (begun)
+        {
+            ++epoch;
+        }
+        begun = true;
+        in_transform = true;
+        open = mailbox_mode;
+    }
+
+    // tag of `phase` in the current transform (std::logic_error if phase >= max_phases)
+    std::size_t tag(const std::size_t phase) const
+    {
+        if (phase >= max_phases)
+        {
+            throw std::logic_error("device_exchange: phase " + std::to_string(phase) + " >= max_phases");
+        }
+        return epoch * max_phases + phase;
+    }
+
+    // Makes the receive streams wait for `event` (cudaStreamWaitEvent): the unpack kernels of the next exchange then
+    // start after the work that event marks (e.g. the end of the previous transform, which may still read the buffer
+    // they write).
+    void streams_wait(cudaEvent_t event) const
+    {
+        for (const cuda_stream &s : recv_streams)
+        {
+            HPXFFT_CUDA_CHECK(cudaStreamWaitEvent(s.get(), event, 0));
+        }
+    }
+
     // The transform is done with the exchange: every row sent to this locality was received (no late deposits).
-    void finish() { open = false; }
+    void finish()
+    {
+        open = false;
+        in_transform = false;
+    }
 
     // To be called in a handler of the exception that ends the transform on this locality (also one thrown outside
     // the exchange): for the mailbox exchange a failure marker (with the message of the exception) goes to every peer,
@@ -155,6 +213,8 @@ class device_exchange
     // README, GPU support).
     void fail() noexcept
     {
+        broken = true;
+        in_transform = false;
         if (!open)
         {
             return;
@@ -210,11 +270,11 @@ class device_exchange
     {
         if (all_to_all)
         {
-            exchange_all_to_all(phase, rows, std::move(pack_done), unpack);
+            exchange_all_to_all(tag(phase), rows, std::move(pack_done), unpack);
         }
         else
         {
-            exchange_p2p(phase, rows, std::move(pack_done), unpack);
+            exchange_p2p(tag(phase), rows, std::move(pack_done), unpack);
         }
     }
 
@@ -268,8 +328,9 @@ class device_exchange
         }
     }
 
+    // key: the tag of the phase in the current transform (see tag)
     void exchange_p2p(
-        const std::size_t phase, std::vector<comm_row_t> &rows, hpx::future<void> pack_done, const unpack_fn &unpack)
+        const std::size_t key, std::vector<comm_row_t> &rows, hpx::future<void> pack_done, const unpack_fn &unpack)
     {
         const std::size_t L = num_localities, me = this_locality;
         std::vector<hpx::future<void>> unpacked;
@@ -285,9 +346,9 @@ class device_exchange
             {
                 const std::size_t src = (me + L - k) % L;
                 hpx::future<comm_row_t> incoming =
-                    mailbox_mode ? mailbox::receive(basename, phase, src)
+                    mailbox_mode ? mailbox::receive(basename, key, src)
                                  : hpx::collectives::get<comm_row_t>(
-                                       *channel, hpx::collectives::that_site_arg(src), hpx::collectives::tag_arg(phase));
+                                       *channel, hpx::collectives::that_site_arg(src), hpx::collectives::tag_arg(key));
                 unpacked.push_back(incoming.then([this, src, &unpack](hpx::future<comm_row_t> &&f)
                                                  { return handle_received(src, f.get(), unpack); }));
             }
@@ -303,7 +364,7 @@ class device_exchange
                 const std::size_t dst = (me + k) % L;
                 if (mailbox_mode)
                 {
-                    sends.push_back(mailbox::send(site_to_locality[dst], basename, phase, me, std::move(rows[dst])));
+                    sends.push_back(mailbox::send(site_to_locality[dst], basename, key, me, std::move(rows[dst])));
                 }
                 else
                 {
@@ -311,7 +372,7 @@ class device_exchange
                         *channel,
                         hpx::collectives::that_site_arg(dst),
                         std::move(rows[dst]),
-                        hpx::collectives::tag_arg(phase)));
+                        hpx::collectives::tag_arg(key)));
                 }
             }
         }
@@ -351,7 +412,7 @@ class device_exchange
 
     // all_to_all of HPX: all rows (the one for this locality included) in one call, unpacked when all have arrived
     void exchange_all_to_all(
-        const std::size_t phase, std::vector<comm_row_t> &rows, hpx::future<void> pack_done, const unpack_fn &unpack)
+        const std::size_t key, std::vector<comm_row_t> &rows, hpx::future<void> pack_done, const unpack_fn &unpack)
     {
         pack_done.get();
         std::vector<comm_row_t> received =
@@ -360,7 +421,7 @@ class device_exchange
                 std::move(rows),
                 hpx::collectives::num_sites_arg(num_localities),
                 hpx::collectives::this_site_arg(this_locality),
-                hpx::collectives::generation_arg(phase + 1),
+                hpx::collectives::generation_arg(key + 1),
                 hpx::collectives::root_site_arg(0),
                 hpx::collectives::pairwise_threshold_arg(0))
                 .get();
@@ -399,6 +460,10 @@ class device_exchange
     bool mailbox_mode = false;
     bool open = false;    // mailbox exchange initialized, its transform not finished
     bool failed = false;  // failure markers sent
+    bool broken = false;        // a transform failed (fail()): begin throws until initialize
+    bool in_transform = false;  // begin was called, finish or fail not yet
+    bool begun = false;         // begin was called since initialize
+    std::size_t epoch = 0;      // transforms since initialize (minus one), see begin
     std::vector<std::size_t> site_to_locality;
     std::vector<cuda_stream> recv_streams;  // one per source locality
     std::optional<hpx::collectives::channel_communicator> channel;

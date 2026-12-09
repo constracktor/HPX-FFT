@@ -193,6 +193,48 @@ int mailbox_entrypoint(int, char **)
         mailbox::close("slots/failed", true);
         CHECK(mailbox::pending_slots() == 0);
     }
+    // epochs: every transform after the first one on an exchange gets tags of its own; begin reopens it and refuses
+    // to start before the previous transform finished or after a failure
+    {
+        constexpr std::size_t k = hpxfft::util::device_exchange::max_phases;
+        hpxfft::util::device_exchange ex;
+        ex.initialize("slots/epochs", 1, 0, 0, "mailbox");
+        CHECK(ex.tag(1) == 1);
+        ex.begin();
+        CHECK(ex.tag(0) == 0);
+        CHECK(ex.tag(1) == 1);
+        CHECK_THROWS_AS(ex.begin(), std::logic_error);
+        ex.finish();
+        ex.begin();
+        CHECK(ex.tag(0) == k);
+        CHECK(ex.tag(1) == k + 1);
+        CHECK_THROWS_AS(ex.tag(k), std::logic_error);
+        ex.finish();
+        ex.begin();
+        CHECK(ex.tag(1) == 2 * k + 1);
+        try
+        {
+            throw std::runtime_error("transform failed");
+        }
+        catch (...)
+        {
+            ex.fail();
+        }
+        CHECK_THROWS_AS(ex.begin(), std::logic_error);
+        // a new initialize starts over
+        ex.initialize("slots/epochs2", 1, 0, 0, "mailbox");
+        ex.begin();
+        CHECK(ex.tag(1) == 1);
+        ex.finish();
+        // rows of the same phase in two transforms are kept apart by their tags
+        mailbox::send(0, "slots/epochs2", ex.tag(0) + k, 0, make_row(count)).get();
+        mailbox::send(0, "slots/epochs2", ex.tag(0), 0, make_row(count / 2)).get();
+        CHECK(mailbox::receive("slots/epochs2", ex.tag(0), 0).get().size() == count);
+        ex.begin();
+        CHECK(mailbox::receive("slots/epochs2", ex.tag(0), 0).get().size() == 2 * count);
+        ex.finish();
+    }
+    CHECK(mailbox::pending_slots() == 0);
     // left for the shutdown of the runtime
     mailbox::send(0, "slots/shutdown", 0, 0, make_row(count)).get();
     CHECK(mailbox::pending_slots() == 1);
