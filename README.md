@@ -81,14 +81,21 @@ worker thread and runs at about half the PCIe bandwidth. The distributed classes
 registration fails the copies stay pageable), and the distributed classes write a non-transposed result into the input
 buffer, whose pages are mapped already (`spike/pinned_copy.cu` compares pageable, registered and staged copies). The asynchronous `upload()` / `download()` of the 2D shared loop keep pageable copies.
 
-Device-resident API of the distributed 2D class: `initialize(nx, ny, COMM_FLAG, PLAN_FLAG, device)` sets up the shape,
-plans, one scratch buffer of the transposed block and the exchange, without a buffer for the data; then
-`fft_2d_r2c_device(data, capacity_doubles, stream)` transforms a device buffer of the caller in place, as often as
-needed. `layout()` (`hpxfft::util::local_layout`) describes the block of the locality for the current
-`set_transposed_output`: the input is `in_rows` padded rows of `in_row_len = 2 * (ny / 2 + 1)` doubles (global rows from
-`in_offset`), the output `out_n0 x out_n1` complex values from the start of the same buffer, the x rows of the locality
-or, transposed, its `local_y_count()` y frequencies times `nx` (the Y-slab layout of cuFFTMp). The buffer must hold
-`buffer_doubles` doubles, the larger of the input and the output block: with uneven splits the transposed block is
+Device-resident API of the distributed classes (2D `loop_gpu`, 3D `slab_gpu` and `pencil_gpu`): the shape-only
+`initialize(nx, ny, COMM_FLAG, PLAN_FLAG, device)` (3D: `initialize(nx, ny, nz, COMM_FLAG, PLAN_FLAG, device)`) sets up
+the shape, plans, one scratch buffer and the exchange(s), without a buffer for the data; then
+`fft_2d_r2c_device(data, capacity_doubles, stream)` (3D: `fft_3d_r2c_device`) transforms a device buffer of the caller
+in place, as often as needed. `layout()` (`hpxfft::util::local_layout`) describes the block of the locality for the
+current `set_transposed_output`: the input is `in_rows = in_n0 x in_n1` padded rows of `in_row_len = 2 * (n / 2 + 1)`
+doubles for the last dimension n (global indices of the first row `in_offset`, `in_offset1`; `in_n1 = 1` in 2D), the
+output `out_n0 x out_n1 x out_n2` complex values from the start of the same buffer (global indices of the first one
+`out_offset`, `out_offset1`, `out_offset2`; `out_n2 = 1` in 2D). Non-transposed, the output has the shape of the input
+(2D: the x rows of the locality; slab: (x_local, y, z); pencil: (x_local, y_local, z)). Transposed: 2D (y_local, x),
+the `local_y_count()` y frequencies times `nx` (the Y-slab layout of cuFFTMp); slab (y_local, z, x) with `y_local =
+local_y_count()` from `local_y_offset()` (y distributed like the Y-slabs of cuFFTMp's shuffled 3D output, within a slab
+the order of z and x differs); pencil (y_local, z_local, x) from (`local_y_offset()`, `local_z_offset()`). The buffer must
+hold `buffer_doubles` doubles, the larger of the input and the output block (pencil: of the input and the x pencils,
+the transposed block, which pass through the buffer for either output): with uneven splits the transposed block is
 larger than the input on the first localities. It must be plain device memory (`cudaMalloc` / `cudaMallocAsync`) on the
 GPU of the object, 16 byte aligned; host, managed or other-device memory and a too small capacity give
 `std::invalid_argument` before any communication (the object stays usable). Stream contract: the transform is ordered
@@ -99,9 +106,11 @@ end of the transform. The caller keeps the buffer alive and leaves it alone unti
 through the host make HPX copy them with `thrust::copy` on the legacy default stream: work the caller keeps queued
 there delays the exchange. One transform at a time per
 object (`std::logic_error` otherwise); a failed transform leaves the buffer undefined and the object unusable until the
-next `initialize`. The host API (`initialize` with a `vector_2d`, `fft_2d_r2c`) is the same transform on an internal
-buffer with the host copies around it, so both give the same bits. The 3D classes and the 3D shared loop have the host
-API only for now. Example: `hpxfft_distributed_loop_gpu_2d_device`.
+next `initialize`. The device calls do not update `get_measurement`. The host API (`initialize` with a `vector_2d` /
+`vector_3d`, `fft_2d_r2c` / `fft_3d_r2c`, one transform per `initialize`, `set_transposed_output` before `initialize` in
+3D) is the same transform on an internal buffer with the host copies around it, so both give the same bits. The 3D
+shared loop has the host API only. Examples: `hpxfft_distributed_loop_gpu_2d_device`,
+`hpxfft_distributed_loop_gpu_3d_slab_device` and `hpxfft_distributed_loop_gpu_3d_pencil_device`.
 
 HPX has no GPU specific collectives. What it has since HPX master (2.1) is the serialization of
 `hpx::thrust::device_vector` (parcels carry device memory: directly with a CUDA-aware MPI parcelport or a device
@@ -136,7 +145,8 @@ hpx package describe that setup.
 - `compile_gpu.sh`: builds the library with the cuFFT backend in `build_gpu/` and installs it to `install_gpu/`; the
   environment variables `HPX_DIR`, `CUDA_HOME`, `CUDA_ARCHITECTURES` and `CUDA_HOST_COMPILER` select HPX and CUDA.
 - Examples (built when the installed library has the backend): `hpxfft_shared_loop_gpu_{2d,3d}`,
-  `hpxfft_distributed_loop_gpu_2d` and `hpxfft_distributed_loop_gpu_3d_slab` (`--run=mailbox|p2p|all_to_all --device=<n> --repeat=<n>`), and
+  `hpxfft_distributed_loop_gpu_2d`, `hpxfft_distributed_loop_gpu_3d_slab` and `hpxfft_distributed_loop_gpu_3d_pencil`
+  (`--run=mailbox|p2p|all_to_all --device=<n> --repeat=<n>`), their device-resident variants `*_device`, and
   the plain cuFFT reference `examples/cufft/cufft_2d.cu`. Start one locality per GPU, e.g.
   `srun --mpi=pmix -n 4 --gpus-per-task=1 --gpu-bind=single:1 hpxfft_distributed_loop_gpu_2d --nx=16384 --ny=16384`.
   Transports: `--hpx:ini=hpx.parcel.mpi.device_memory=1|0`, `--hpx:ini=hpx.parcel.device_conduit=ucx|nccl`. The NCCL conduit creates its
@@ -146,7 +156,7 @@ hpx package describe that setup.
   API `gpu_dev_*`.
 - Benchmarks: `benchmark/gpu_benchmark.sh shared` and `gpu_benchmark.sh strong|weak mailbox|p2p|all_to_all
   mpi_device|mpi_staged|tcp|ucx|nccl [--device_resident]` (environment `PARTITION`, `GPUS_PER_NODE`, `BASE_POW`,
-  `GPU_POW`; `--device_resident` runs `hpxfft_distributed_loop_gpu_2d_device`).
+  `GPU_POW`, `DIM=2d|slab|pencil`; `--device_resident` runs the device-resident example of `DIM`).
 - cuFFTMp (2D and 3D r2c) as the distributed GPU reference: `examples/cufft/cufftmp_2d.cu`,.
 - `spike/dv_exchange.cu` measures the exchange of `device_vector` rows between localities (bandwidth, content, device of
   the received memory) for the per-peer channel and for `all_to_all`.
