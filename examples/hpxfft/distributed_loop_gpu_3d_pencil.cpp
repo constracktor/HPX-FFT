@@ -80,9 +80,10 @@ int hpx_main(hpx::program_options::variables_map &vm)
         }
     }
     const auto total = stop_total - start_total, init = stop_init - start_total;
-    const char *keys[] = { "total",      "h2d",  "first_fftw", "second_fftw",  "first_split",
-                           "first_comm", "sync", "third_fftw", "second_split", "second_comm",
-                           "d2h",        "plan", "plan_flops" };
+    // the measurements of the pencil class (it has no first_split / second_split: get_measurement would throw)
+    const char *keys[] = { "total",       "h2d",        "first_fftw", "first_comm",  "second_fftw",
+                           "second_comm", "third_fftw", "third_comm", "fourth_comm", "sync",
+                           "d2h",         "plan",       "plan_flops" };
     std::cout << "\nLocality " << me << " - distributed 3D pencil GPU - " << run_flag << "\nTotal runtime : " << total
               << "\nInitialization: " << init;
     for (const char *k : keys)
