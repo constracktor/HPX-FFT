@@ -36,6 +36,65 @@ TEST_CASE("stream_sync_guard waits for the queued work when an exception leaves 
     CHECK(cudaStreamQuery(stream.get()) == cudaSuccess);
 }
 
+TEST_CASE("event_sync_guard waits for the work up to mark only", "[gpu][util]")
+{
+    HPXFFT_REQUIRE_CUDA_DEVICE();
+    hpxfft::util::cuda_stream stream(true);
+    std::atomic<bool> marked_done{ false }, release_later{ false };
+    const auto start = std::chrono::steady_clock::now();
+    {
+        hpxfft::util::event_sync_guard guard(stream.get());
+        // slow work before the mark: waited for
+        HPXFFT_CUDA_CHECK(cudaLaunchHostFunc(
+            stream.get(),
+            [](void *flag)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                static_cast<std::atomic<bool> *>(flag)->store(true);
+            },
+            &marked_done));
+        guard.mark();
+        // work queued after the mark (the caller's): not waited for. It waits for the release below (at most 10 s, so
+        // that a guard that wrongly waits for it does not hang the test)
+        HPXFFT_CUDA_CHECK(cudaLaunchHostFunc(
+            stream.get(),
+            [](void *flag)
+            {
+                for (int i = 0; i < 10000 && !static_cast<std::atomic<bool> *>(flag)->load(); ++i)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+            },
+            &release_later));
+    }
+    const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    CHECK(marked_done.load());
+    CHECK(waited < 5.0);
+    CHECK(cudaStreamQuery(stream.get()) == cudaErrorNotReady);
+    release_later.store(true);
+    HPXFFT_CUDA_CHECK(cudaStreamSynchronize(stream.get()));
+    // an exception before mark: the whole stream is waited for
+    std::atomic<bool> done{ false };
+    try
+    {
+        hpxfft::util::event_sync_guard guard(stream.get());
+        HPXFFT_CUDA_CHECK(cudaLaunchHostFunc(
+            stream.get(),
+            [](void *flag)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                static_cast<std::atomic<bool> *>(flag)->store(true);
+            },
+            &done));
+        throw std::runtime_error("unwind");
+    }
+    catch (const std::runtime_error &)
+    {
+    }
+    CHECK(done.load());
+    CHECK(cudaStreamQuery(stream.get()) == cudaSuccess);
+}
+
 TEST_CASE("a moved-from device_vector_2d is empty", "[gpu][util]")
 {
     HPXFFT_REQUIRE_CUDA_DEVICE();

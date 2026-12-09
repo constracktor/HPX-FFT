@@ -75,6 +75,48 @@ class stream_sync_guard
     cudaStream_t stream_;
 };
 
+// Like stream_sync_guard, but waits only for the work queued on the stream up to mark() (an event recorded there): work
+// queued later on the same stream (by the caller of a device-resident transform, after it returned) is not waited
+// for. Before mark() it synchronizes the whole stream. Declared after the memory the marked work uses (destroyed
+// first). Blocks the calling worker while the marked work is pending.
+class event_sync_guard
+{
+  public:
+    explicit event_sync_guard(cudaStream_t stream) :
+        stream_(stream)
+    {
+        HPXFFT_CUDA_CHECK(cudaEventCreateWithFlags(&event_, cudaEventDisableTiming));
+    }
+
+    event_sync_guard(const event_sync_guard &) = delete;
+    event_sync_guard &operator=(const event_sync_guard &) = delete;
+
+    // the work queued on the stream so far is what the guard waits for
+    void mark()
+    {
+        HPXFFT_CUDA_CHECK(cudaEventRecord(event_, stream_));
+        marked_ = true;
+    }
+
+    ~event_sync_guard()
+    {
+        if (marked_)
+        {
+            cudaEventSynchronize(event_);
+        }
+        else
+        {
+            cudaStreamSynchronize(stream_);
+        }
+        cudaEventDestroy(event_);
+    }
+
+  private:
+    cudaStream_t stream_;
+    cudaEvent_t event_ = nullptr;
+    bool marked_ = false;
+};
+
 // Owning CUDA event (timing enabled) with the elapsed time between two events in seconds.
 class cuda_event
 {
@@ -109,6 +151,10 @@ class cuda_event
     ~cuda_event() { release(); }
 
     void record(cudaStream_t stream) const { HPXFFT_CUDA_CHECK(cudaEventRecord(event_, stream)); }
+
+    cudaEvent_t get() const noexcept { return event_; }
+
+    explicit operator bool() const noexcept { return event_ != nullptr; }
 
     // seconds from `start` to `stop`; both must have completed
     static double elapsed(const cuda_event &start, const cuda_event &stop)
