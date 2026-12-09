@@ -165,8 +165,10 @@ hpx package describe that setup.
   API `gpu_dev_*`.
 - Benchmarks: `benchmark/gpu_benchmark.sh shared` and `gpu_benchmark.sh strong|weak mailbox|p2p|all_to_all
   mpi_device|mpi_staged|tcp|ucx|nccl [--device_resident]` (environment `PARTITION`, `GPUS_PER_NODE`, `BASE_POW`,
-  `GPU_POW`, `DIM=2d|slab|pencil`; `--device_resident` runs the device-resident example of `DIM`).
-- cuFFTMp (2D and 3D r2c) as the distributed GPU reference: `examples/cufft/cufftmp_2d.cu`,.
+  `GPU_POW`, `DIM=2d|slab|pencil`, `REPEAT`; `--device_resident` runs the device-resident example of `DIM` with
+  `--repeat=$REPEAT`, default 10).
+- cuFFTMp (2D and 3D r2c) as the distributed GPU reference: `examples/cufft/cufftmp_2d.cu` (a 3D transform with the
+  sixth argument nz; `spike/run_scaling_cufftmp.sh` runs the 2D scaling).
 - `spike/dv_exchange.cu` measures the exchange of `device_vector` rows between localities (bandwidth, content, device of
   the received memory) for the per-peer channel and for `all_to_all`.
 
