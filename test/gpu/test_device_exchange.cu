@@ -100,7 +100,88 @@ int entrypoint(int, char **)
     entrypoint_completed = true;
     return hpx::finalize();
 }
+
+// the slots of the mailbox: none is left after a receive, rows nobody receives are dropped by close (and later
+// deposits for a closed exchange right away), the device_exchange closes its mailbox exchange when it is destroyed,
+// and the runtime empties the mailbox when it shuts down
+int mailbox_entrypoint(int, char **)
+{
+    namespace mailbox = hpxfft::util::mailbox;
+    constexpr std::size_t count = 1000;
+    // normal path
+    {
+        hpx::future<comm_row_t> incoming = mailbox::receive("slots/normal", 0, 0);
+        CHECK(mailbox::pending_slots() == 1);
+        mailbox::send(0, "slots/normal", 0, 0, make_row(count)).get();
+        CHECK(incoming.get().size() == 2 * count);
+        CHECK(mailbox::pending_slots() == 0);
+    }
+    // rows nobody receives: dropped by close, back to the pool
+    {
+        comm_row_t a = make_row(count), b = make_row(count);
+        const double *pa = thrust::raw_pointer_cast(a.data()), *pb = thrust::raw_pointer_cast(b.data());
+        mailbox::send(0, "slots/orphan", 0, 0, std::move(a)).get();
+        mailbox::send(0, "slots/orphan", 1, 0, std::move(b)).get();
+        CHECK(mailbox::pending_slots() == 2);
+        mailbox::close("slots/orphan", false);
+        CHECK(mailbox::pending_slots() == 0);
+        const comm_row_t reused = make_row(count);
+        const double *p = thrust::raw_pointer_cast(reused.data());
+        if (p != pa && p != pb)
+        {
+            WARN("the pool returned other memory: the release check is skipped");
+        }
+        // a deposit after the close: dropped
+        mailbox::send(0, "slots/orphan", 2, 0, make_row(count)).get();
+        CHECK(mailbox::pending_slots() == 0);
+    }
+    // closed before anything arrived, as not finished: later deposits are dropped
+    {
+        mailbox::close("slots/late", true);
+        mailbox::send(0, "slots/late", 0, 0, make_row(count)).get();
+        CHECK(mailbox::pending_slots() == 0);
+    }
+    // a receive still waiting when its exchange is closed: broken promise, no slot left
+    {
+        hpx::future<comm_row_t> waiting = mailbox::receive("slots/waiting", 0, 0);
+        mailbox::close("slots/waiting", false);
+        bool threw = false;
+        try
+        {
+            waiting.get();
+        }
+        catch (const std::exception &)
+        {
+            threw = true;
+        }
+        CHECK(threw);
+        CHECK(mailbox::pending_slots() == 0);
+    }
+    // a mailbox exchange closes its slots when it is destroyed (a row of a transform that never ran)
+    {
+        hpxfft::util::device_exchange ex;
+        ex.initialize("slots/exchange", 1, 0, 0, "mailbox");
+        mailbox::send(0, "slots/exchange", 0, 0, make_row(count)).get();
+        CHECK(mailbox::pending_slots() == 1);
+    }
+    CHECK(mailbox::pending_slots() == 0);
+    // left for the shutdown of the runtime
+    mailbox::send(0, "slots/shutdown", 0, 0, make_row(count)).get();
+    CHECK(mailbox::pending_slots() == 1);
+    entrypoint_completed = true;
+    return hpx::finalize();
+}
 }  // namespace
+
+TEST_CASE("gpu mailbox leaves no slot behind", "[gpu][exchange]")
+{
+    HPXFFT_REQUIRE_CUDA_DEVICE();
+    entrypoint_completed = false;
+    REQUIRE(hpx::init(&mailbox_entrypoint, 0, nullptr) == 0);
+    REQUIRE(entrypoint_completed);
+    // emptied by the shutdown function of the runtime
+    REQUIRE(hpxfft::util::mailbox::pending_slots() == 0);
+}
 
 TEST_CASE("gpu exchange rows are not initialized and fully overwritten by the pack", "[gpu][exchange]")
 {

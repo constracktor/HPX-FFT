@@ -82,6 +82,10 @@ class device_exchange
 {
   public:
     device_exchange() = default;
+    device_exchange(const device_exchange &) = delete;
+    device_exchange &operator=(const device_exchange &) = delete;
+
+    ~device_exchange() { close_mailbox(); }
 
     // `flag`: "p2p" (per-peer channel communicator named `basename`, collective), "all_to_all"
     // (hpx::collectives::all_to_all by name, at least three sites) or "mailbox" (plain action that deposits the row in
@@ -94,6 +98,7 @@ class device_exchange
                     const std::string &flag,
                     std::vector<std::size_t> site_to_locality_ = {})
     {
+        close_mailbox();
         basename = basename_;
         num_localities = num_localities_;
         this_locality = this_locality_;
@@ -101,6 +106,7 @@ class device_exchange
         all_to_all = flag == "all_to_all";
         mailbox_mode = flag == "mailbox";
         site_to_locality = std::move(site_to_locality_);
+        open = mailbox_mode;
         if (site_to_locality.empty())
         {
             for (std::size_t i = 0; i < num_localities; ++i)
@@ -125,12 +131,16 @@ class device_exchange
         }
     }
 
-    // frees the streams and the communicator
+    // frees the streams and the communicator, and the slots of the mailbox exchange
     void reset()
     {
+        close_mailbox();
         channel.reset();
         recv_streams.clear();
     }
+
+    // The transform is done with the exchange: every row sent to this locality was received (no late deposits).
+    void finish() { open = false; }
 
     void set_device() const { HPXFFT_CUDA_CHECK(cudaSetDevice(device)); }
 
@@ -160,6 +170,17 @@ class device_exchange
     }
 
   private:
+    // drops the slots of the mailbox exchange left by a transform that failed or did not run (no pooled row stays in
+    // the mailbox); if it did not finish, rows peers still send are dropped as they arrive
+    void close_mailbox() noexcept
+    {
+        if (mailbox_mode && !basename.empty())
+        {
+            mailbox::close(basename, open);
+        }
+        open = false;
+    }
+
     // unpacks a received row on the stream of its source and returns a future of the end of the unpack kernel; the row
     // (and the peer to peer copy of a row that landed on another device) stays alive until then
     hpx::future<void> handle_received(const std::size_t src, comm_row_t row, const unpack_fn &unpack)
@@ -309,6 +330,7 @@ class device_exchange
     int device = 0;
     bool all_to_all = false;
     bool mailbox_mode = false;
+    bool open = false;  // mailbox exchange initialized, its transform not finished
     std::vector<std::size_t> site_to_locality;
     std::vector<cuda_stream> recv_streams;  // one per source locality
     std::optional<hpx::collectives::channel_communicator> channel;

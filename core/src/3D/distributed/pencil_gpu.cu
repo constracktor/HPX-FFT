@@ -418,5 +418,8 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
     m.measurements["d2h"] = cev::elapsed(ev[7], ev[8]);
     m.measurements["total"] = stop_total - start_total;
     m.measurements["sync"] = sync_time;
+    // every row sent to this locality was received: no slot of the mailbox is left
+    m.ex_a.finish();
+    m.ex_b.finish();
     return result;
 }

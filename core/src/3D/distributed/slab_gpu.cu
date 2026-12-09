@@ -344,5 +344,7 @@ hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab
     m.measurements["d2h"] = ev::elapsed(m.ev_pre_d2h, m.ev_d2h);
     m.measurements["total"] = stop_total - start_total;
     m.measurements["sync"] = sync_time;
+    // every row sent to this locality was received: no slot of the mailbox is left
+    m.ex.finish();
     return result;
 }

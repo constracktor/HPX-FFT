@@ -4,7 +4,7 @@
 
 // Mailbox exchange of device rows (the "mailbox" exchange of the GPU classes): the sender calls a plain action on the
 // destination locality, which deposits the row (an hpx::thrust::device_vector argument, sent as a device chunk) in a
-// mailbox keyed by (exchange name, phase, source site); the receiver takes it out. In contrast to the get of a channel
+// mailbox keyed by (exchange name, phase, source site); the receiver takes it out, which frees the slot. In contrast to the get of a channel
 // communicator HPX does not copy the received row. For translation units compiled by nvcc (the implementation lives in
 // device_mailbox.cu).
 #include <cstddef>
@@ -73,5 +73,14 @@ hpx::future<row_t> receive(const std::string &name, std::size_t phase, std::size
 // sends `row` to the locality with the id `locality`; the future is ready when the action has run
 hpx::future<void>
 send(std::size_t locality, const std::string &name, std::size_t phase, std::size_t source, row_t &&row);
+
+// Ends the exchange `name` on this locality (names are not reused: one per initialize): drops its rows that were not
+// received (they go back to the pool) and its receives still waiting (broken_promise). With `late` (the exchange did
+// not finish: peers may still send) or if something was dropped, later deposits for `name` are dropped as they arrive.
+// The mailbox also empties itself in a shutdown function of the runtime, so no row or promise outlives it.
+void close(const std::string &name, bool late) noexcept;
+
+// slots held on this locality (rows not yet received and receives still waiting), for tests and diagnostics
+std::size_t pending_slots();
 }  // namespace hpxfft::util::mailbox
 #endif  // hpxfft_util_device_mailbox_H_INCLUDED
