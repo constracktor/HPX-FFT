@@ -4,9 +4,10 @@
 // own, transforms it and checks its output block against a naive DFT (or the host API). Prints one PASS or FAIL line
 // per locality.
 //   equal        the device API gives the same bits as the host API (null stream: the internal stream)
-//   inplace      the result is in the caller buffer; the shape-only initialize allocates no device buffer of the
-//                size of the data (the bytes in use in the memory pool against the host initialize); repeated
-//                transforms allocate nothing
+//   inplace      the result is in the caller buffer (bitwise the host API); the shape-only initialize allocates the
+//                scratch and the work area only (the default memory pool, and plain allocations from the free memory
+//                of the device unless the GPU is shared), a transform allocates nothing in the pool, not even
+//                temporarily (its high-water mark), and repeated transforms nothing at all
 //   stream       a stream of the caller: a kernel before the transform writes the input, one after it scales the
 //                result (both ordered by the stream only)
 //   reuse        the buffer is freed right after the future, then more transforms on a new buffer with the same object
@@ -22,9 +23,11 @@
 //   reject_one   only --fail_locality rejects its buffer (too small): its peers end their transform with an error
 //                naming it (mailbox: failure markers) in bounded time; then all initialize again
 #include "../../core/include/hpxfft/3D/distributed/loop_gpu.hpp"
+#include "../../core/include/hpxfft/util/adapter_cufft.hpp"
 #include "../../core/include/hpxfft/util/blocks.hpp"
 #include "../../core/include/hpxfft/util/fault_injection.hpp"
 #include "../common/reference_dft.hpp"
+#include "device_memory.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -109,27 +112,6 @@ void upload(double *d, const std::vector<double> &in)
 {
     check(cudaMemcpy(d, in.data(), in.size() * sizeof(double), cudaMemcpyHostToDevice), "upload");
     check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
-}
-
-// bytes in use in the default memory pool of the current device (the stream-ordered allocations of the classes)
-std::size_t pool_used()
-{
-    int device = 0;
-    check(cudaGetDevice(&device), "cudaGetDevice");
-    cudaMemPool_t pool;
-    check(cudaDeviceGetDefaultMemPool(&pool, device), "cudaDeviceGetDefaultMemPool");
-    check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
-    std::uint64_t used = 0;
-    check(cudaMemPoolGetAttribute(pool, cudaMemPoolAttrUsedMemCurrent, &used), "cudaMemPoolGetAttribute");
-    return static_cast<std::size_t>(used);
-}
-
-std::size_t free_memory()
-{
-    std::size_t free = 0, total = 0;
-    check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
-    check(cudaMemGetInfo(&free, &total), "cudaMemGetInfo");
-    return free;
 }
 
 // a device buffer of `doubles` doubles holding the input block
@@ -327,9 +309,21 @@ std::string run_case(hpx::program_options::variables_map &vm, bool &ok)
     check(cudaGetDeviceCount(&ndev), "cudaGetDeviceCount");
     const int device = static_cast<int>(me % ndev);
     check(cudaSetDevice(device), "cudaSetDevice");
-    reference::rfft3 ref(nx, ny, nz);
-    // the bytes in use in the memory pool before the shape-only initialize
-    const std::size_t pool_before = mode == "inplace" ? pool_used() : 0;
+    // inplace runs a large size and compares against the host API instead (the naive DFT would take too long)
+    reference::rfft3 ref = mode == "inplace" ? reference::rfft3(1, 1, 2) : reference::rfft3(nx, ny, nz);
+    bool gpu_shared = false;
+    device_memory::state before_init;
+    if (mode == "inplace")
+    {
+        gpu_shared = device_memory::gpu_shared("hpxfft_test/gpu_shared");
+        // a first object of the same shape loads cuFFT and the kernels of its plans: not counted below
+        {
+            F warm;
+            warm.set_transposed_output(transposed);
+            warm.initialize(nx, ny, nz, run, "estimate", device);
+        }
+        before_init = device_memory::now();
+    }
     F f;
     f.set_transposed_output(transposed);
     f.initialize(nx, ny, nz, run, "estimate", device);
@@ -387,36 +381,96 @@ std::string run_case(hpx::program_options::variables_map &vm, bool &ok)
     }
     else if (mode == "inplace")
     {
-        // the class allocates its device buffers (work area, scratch, the data buffer of the host API) with
-        // cudaMallocAsync from the default pool: the shape-only initialize has no buffer for the data, the host
-        // initialize has one (at least the input block)
-        const std::size_t device_init = pool_used() - pool_before;
-        std::size_t host_init = 0;
+        // The class allocates its device buffers (work area, scratch, the data buffer of the host API) with
+        // cudaMallocAsync from the default pool. The shape-only initialize allocates the scratch buffer and the work
+        // area of the plans there (sizes from layout() and the plans) and nothing else of note (plain allocations, from the
+        // free memory of the device: only if no other locality shares the GPU); the host initialize also a data
+        // buffer. A transform allocates nothing in the pool, not even for a while (the high-water mark), and repeated
+        // transforms nothing else (the rows come from the pool of HPX).
+        const device_memory::state after_init = device_memory::now();
+        const long long pool_init = static_cast<long long>(after_init.used - before_init.used);
+        const long long plain_init = device_memory::plain_growth(before_init, after_init);
+        const long long field = static_cast<long long>(l.in_rows * l.in_row_len * sizeof(double));
+        // slab: the exchanged block (y_local, z, x); pencil: the y pencils (x_local, z_local, y)
+        long long scratch = 0;
+        if constexpr (std::is_same_v<F, hpxfft::fft3D::distributed::pencil_gpu>)
+        {
+            scratch = static_cast<long long>(l.in_n0 * f.local_z_count() * ny * 2 * sizeof(double));
+        }
+        else
+        {
+            scratch = static_cast<long long>(f.local_y_count() * (nz / 2 + 1) * nx * 2 * sizeof(double));
+        }
+        const std::vector<double> in = input_block(l, nz);
+        double *d = make_buffer(l, nz, l.buffer_doubles);
+        device_memory::reset_high();
+        const std::uint64_t used_before = device_memory::now().used;
+        f.fft_3d_r2c_device(d, l.buffer_doubles).get();
+        const std::vector<double> first = output_of(l, d);
+        const device_memory::state after_first = device_memory::now();
+        upload(d, in);
+        f.fft_3d_r2c_device(d, l.buffer_doubles).get();
+        const std::vector<double> second = output_of(l, d);
+        const device_memory::state after_second = device_memory::now();
+        const long long peak = static_cast<long long>(device_memory::high() - used_before);
+        check(cudaFree(d), "cudaFree");
+        // the host API on the same data: the same bits (the result is in the buffer)
+        long long host_init = 0;
+        bool same = false;
         {
             F h;
             h.set_transposed_output(transposed);
             typename F::vector_3d v(l.in_n0, l.in_n1, l.in_row_len);
-            const std::size_t before = pool_used();
+            std::copy(in.begin(), in.end(), v.data());
+            const std::uint64_t before = device_memory::now().used;
             h.initialize(std::move(v), run, "estimate", nz, device);
-            host_init = pool_used() - before;
+            host_init = static_cast<long long>(device_memory::now().used - before);
+            const typename F::vector_3d host_out = h.fft_3d_r2c();
+            same = host_out.size() == first.size() && second == first
+                   && std::memcmp(host_out.data(), first.data(), first.size() * sizeof(double)) == 0;
         }
-        const std::size_t field = l.in_rows * l.in_row_len * sizeof(double);
-        double *d = make_buffer(l, nz, l.buffer_doubles);
-        f.fft_3d_r2c_device(d, l.buffer_doubles).get();
-        const std::size_t after_first = free_memory(), pool_first = pool_used();
-        double err = max_error(l, output_of(l, d), ref);
-        // again on the same buffer: nothing new is allocated (the rows come from the pool of HPX)
-        upload(d, input_block(l, nz));
-        f.fft_3d_r2c_device(d, l.buffer_doubles).get();
-        const std::size_t after_second = free_memory(), pool_second = pool_used();
-        err = std::max(err, max_error(l, output_of(l, d), ref));
-        check(cudaFree(d), "cudaFree");
-        const long long growth = static_cast<long long>(after_first) - static_cast<long long>(after_second);
-        what = "max_rel_err=" + std::to_string(err) + " device_init=" + std::to_string(device_init)
-               + " host_init=" + std::to_string(host_init) + " field=" + std::to_string(field)
-               + " growth=" + std::to_string(growth) + " pool=" + std::to_string(pool_first) + "/"
-               + std::to_string(pool_second);
-        ok = err < 1e-10 && host_init >= device_init + field && pool_second == pool_first && growth < (2 << 20);
+        // the work area of the cuFFT plans of the class: the same plans, made here for their size
+        long long work = 0;
+        {
+            namespace cufft = hpxfft::util::cufft_adapter;
+            const auto i = [](std::size_t v) { return static_cast<int>(v); };
+            const std::size_t dcz = nz / 2 + 1, xl = l.in_n0;
+            cufft::r2c_many fz;
+            fz.plan(i(nz), i(l.in_rows), 1, i(2 * dcz), 1, i(dcz), nullptr);
+            cufft::c2c_many fy, fx;
+            if constexpr (std::is_same_v<F, hpxfft::fft3D::distributed::pencil_gpu>)
+            {
+                const std::size_t yl = l.in_n1, zl = f.local_z_count();
+                fy.plan(i(ny), i(xl * zl), 1, i(ny), cufft::direction::forward, nullptr);
+                fx.plan(i(nx), i(yl * zl), 1, i(nx), cufft::direction::forward, nullptr);
+            }
+            else
+            {
+                fy.plan(i(ny), i(dcz), i(dcz), 1, cufft::direction::forward, nullptr);
+                fx.plan(i(nx), i(f.local_y_count() * dcz), 1, i(nx), cufft::direction::forward, nullptr);
+            }
+            work = static_cast<long long>(std::max({ fz.work_size(), fy.work_size(), fx.work_size() }));
+        }
+        const long long growth = device_memory::plain_growth(after_first, after_second);
+        what = std::string(same ? "bitwise equal to the host API" : "differs from the host API")
+               + " field=" + std::to_string(field) + " scratch=" + std::to_string(scratch)
+               + " work=" + std::to_string(work)
+               + " pool_init=" + std::to_string(pool_init) + " host_init=" + std::to_string(host_init)
+               + " plain_init=" + std::to_string(plain_init) + " peak=" + std::to_string(peak)
+               + " pool=" + std::to_string(after_first.used) + "/" + std::to_string(after_second.used)
+               + " growth=" + std::to_string(growth);
+        ok = same && pool_init >= scratch + work && pool_init < scratch + work + (1 << 20)
+             && host_init >= pool_init + field
+             && peak < field / 2 && after_second.used == after_first.used;
+        if (gpu_shared)
+        {
+            // the free memory of the device counts the allocations of the other locality too
+            what += " (GPU shared: free memory not checked)";
+        }
+        else
+        {
+            ok = ok && plain_init < field / 2 && growth < (2 << 20);
+        }
     }
     else if (mode == "stream")
     {

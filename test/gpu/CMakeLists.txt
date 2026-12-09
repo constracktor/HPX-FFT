@@ -512,19 +512,20 @@ foreach(tr 0 1)
     --transposed=${tr}
     --mode=equal)
 endforeach()
-# no device buffer of the size of the data besides the caller's (the bytes in
-# use in the memory pool; cudaMemGetInfo for the growth over repeated
-# transforms: one locality per GPU, so at most two localities on a node with
-# two GPUs)
+# no device buffer of the size of the data besides the caller's: the memory
+# pool of the process (also its high-water mark during the transforms), and
+# the free memory of the device for plain allocations (not checked when
+# localities share a GPU: the free memory counts the other ones too). Large
+# enough for the free memory, checked against the host API
 foreach(l 1 2)
   foreach(tr 0 1)
     add_gpu_distributed_test(
-      gpu_dev_2d_L${l}_256x250_mailbox_t${tr}_inplace
+      gpu_dev_2d_L${l}_2048x2048_mailbox_t${tr}_inplace
       test_distributed_gpu_device
       ${l}
       --dim=2d
-      --nx=256
-      --ny=250
+      --nx=2048
+      --ny=2048
       --run=mailbox
       --transposed=${tr}
       --mode=inplace)
@@ -738,17 +739,18 @@ foreach(case "slab;2;mailbox" "slab;4;mailbox" "slab;2;p2p" "slab;4;p2p"
       --dim=${dim} ${size} --run=${run} --transposed=${tr} --mode=reuse)
   endforeach()
 endforeach()
-# no device buffer of the size of the data besides the caller's (one locality
-# per GPU for the growth over repeated transforms, see the 2D cases)
+# no device buffer of the size of the data besides the caller's (see the 2D
+# cases)
 foreach(tr 0 1)
   foreach(l 1 2)
     add_gpu_device_3d_test(
-      gpu_dev_3d_slab_L${l}_64x60x62_mailbox_t${tr}_inplace ${l} --dim=slab
-      --nx=64 --ny=60 --nz=62 --run=mailbox --transposed=${tr} --mode=inplace)
+      gpu_dev_3d_slab_L${l}_128x128x128_mailbox_t${tr}_inplace ${l} --dim=slab
+      --nx=128 --ny=128 --nz=128 --run=mailbox --transposed=${tr}
+      --mode=inplace)
   endforeach()
   add_gpu_device_3d_test(
-    gpu_dev_3d_pencil_L1_64x60x62_mailbox_t${tr}_inplace 1 --dim=pencil
-    --nx=64 --ny=60 --nz=62 --run=mailbox --transposed=${tr} --mode=inplace)
+    gpu_dev_3d_pencil_L1_128x128x128_mailbox_t${tr}_inplace 1 --dim=pencil
+    --nx=128 --ny=128 --nz=128 --run=mailbox --transposed=${tr} --mode=inplace)
 endforeach()
 # nullptr stream: the internal stream, not the legacy default stream (one
 # locality only, see the 2D case: the TCP parcelport stages device rows with
