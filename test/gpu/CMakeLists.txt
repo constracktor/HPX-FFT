@@ -545,9 +545,10 @@ add_gpu_distributed_test(
   --transposed=1
   --mode=null_stream)
 # rejected buffers (std::invalid_argument with --expect_what in its message on
-# every locality; the object stays usable): too small for the transposed block,
-# managed memory, memory of another GPU (needs two visible GPUs, passes without
-# the check on one)
+# every locality; mailbox: the transform failed, the object works again after a
+# new initialize; p2p: nothing was sent, the object stays usable): too small for
+# the transposed block, managed memory, memory of another GPU (needs two visible
+# GPUs, passes without the check on one)
 add_gpu_distributed_test(
   gpu_dev_2d_L2_40x37_reject_capacity
   test_distributed_gpu_device
@@ -581,6 +582,34 @@ add_gpu_distributed_test(
   --expect_what=device)
 set_property(TEST gpu_dev_2d_L2_40x37_reject_wrong_device
              PROPERTY ENVIRONMENT HPXFFT_TEST_ALL_GPUS=1)
+add_gpu_distributed_test(
+  gpu_dev_2d_L2_40x37_p2p_reject_capacity
+  test_distributed_gpu_device
+  2
+  --dim=2d
+  --nx=40
+  --ny=37
+  --run=p2p
+  --transposed=1
+  --mode=capacity
+  --expect_what=capacity)
+# only one locality rejects its buffer: with the mailbox exchange its peers end
+# their transform with its error instead of waiting for its rows
+foreach(case "2;0" "4;2")
+  list(GET case 0 l)
+  list(GET case 1 failing)
+  add_gpu_distributed_test(
+    gpu_dev_2d_L${l}_40x37_mailbox_reject_one${failing}
+    test_distributed_gpu_device
+    ${l}
+    --dim=2d
+    --nx=40
+    --ny=37
+    --run=mailbox
+    --mode=reject_one
+    --fail_locality=${failing}
+    --expect_what=capacity)
+endforeach()
 
 # the device-resident API of the 3D classes (fft_3d_r2c_device of slab_gpu and
 # pencil_gpu, --dim=slab | pencil), see the head of
@@ -688,10 +717,11 @@ foreach(dim slab pencil)
     --ny=12 --nz=13 --run=mailbox --transposed=1 --mode=null_stream)
 endforeach()
 # rejected buffers (std::invalid_argument with --expect_what in its message on
-# every locality; the object stays usable): too small for the transposed block
-# (larger than the input on the first localities with these sizes), managed
-# memory, memory of another GPU (needs two visible GPUs, passes without the
-# check on one)
+# every locality; mailbox: the object works again after a new initialize, p2p:
+# it stays usable, see the 2D cases): too small for the transposed block (larger
+# than the input on the first localities with these sizes), managed memory,
+# memory of another GPU (needs two visible GPUs, passes without the check on
+# one)
 foreach(case "slab;2;12x13x10;--nx=12;--ny=13;--nz=10"
              "pencil;4;12x12x13;--nx=12;--ny=12;--nz=13")
   list(GET case 0 dim)
@@ -709,4 +739,25 @@ foreach(case "slab;2;12x13x10;--nx=12;--ny=13;--nz=10"
     ${size} --run=mailbox --mode=wrong_device --expect_what=device)
   set_property(TEST gpu_dev_3d_${dim}_L${l}_${size_name}_reject_wrong_device
                PROPERTY ENVIRONMENT HPXFFT_TEST_ALL_GPUS=1)
+endforeach()
+add_gpu_device_3d_test(
+  gpu_dev_3d_slab_L2_12x13x10_p2p_reject_capacity 2 --dim=slab --nx=12 --ny=13
+  --nz=10 --run=p2p --transposed=1 --mode=capacity --expect_what=capacity)
+# only one locality rejects its buffer: its peers (in the pencil also the
+# localities outside its groups) end their transform with its error
+foreach(case "slab;4;1" "pencil;4;1" "pencil;9;4")
+  list(GET case 0 dim)
+  list(GET case 1 l)
+  list(GET case 2 failing)
+  if(dim STREQUAL "slab")
+    set(size --nx=12 --ny=13 --nz=10)
+    set(size_name 12x13x10)
+  else()
+    set(size --nx=12 --ny=12 --nz=13)
+    set(size_name 12x12x13)
+  endif()
+  add_gpu_device_3d_test(
+    gpu_dev_3d_${dim}_L${l}_${size_name}_mailbox_reject_one${failing} ${l}
+    --dim=${dim} ${size} --run=mailbox --mode=reject_one
+    --fail_locality=${failing} --expect_what=capacity)
 endforeach()

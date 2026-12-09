@@ -461,25 +461,21 @@ hpxfft::fft3D::distributed::slab_gpu::impl::run(double2 *const buf, cudaStream_t
 hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab_gpu::fft_3d_r2c()
 {
     impl &m = *impl_;
-    // rejections of the call itself leave the object (and a transform that runs) alone
-    const hpxfft::util::busy_guard busy(m.busy, "fft_3d_r2c of the 3D GPU slab");
-    if (m.ready && m.transposed_out_at_initialize != transposed_out_)
-    {
-        throw std::logic_error("set_transposed_output must be called before initialize");
-    }
-    hpxfft::util::begin_transform(m.ready, "fft_3d_r2c of the 3D GPU slab");
-    try
-    {
-        return host_transform();
-    }
-    catch (...)
-    {
-        // a failure on this locality (in the exchange or anywhere else in the transform): the peers of the mailbox
-        // exchange would wait for its rows
-        m.ex.fail();
-        m.broken = true;
-        throw;
-    }
+    return hpxfft::util::host_transform(
+        m.busy,
+        m.ready,
+        m.broken,
+        { &m.ex },
+        "fft_3d_r2c of the 3D GPU slab",
+        [&]
+        {
+            // local: the setting of this call, not of the object
+            if (m.ready && m.transposed_out_at_initialize != transposed_out_)
+            {
+                throw std::logic_error("set_transposed_output must be called before initialize");
+            }
+        },
+        [this] { return host_transform(); });
 }
 
 // upload, run, download
@@ -555,26 +551,17 @@ hpx::future<void> hpxfft::fft3D::distributed::slab_gpu::fft_3d_r2c_device(
 {
     impl &m = *impl_;
     const std::string what = "fft_3d_r2c_device of the 3D GPU slab";
-    hpxfft::util::check_device_state(m.initialized, m.broken, what);
-    const hpxfft::util::busy_guard busy(m.busy, what);
-    // the device is current while this call works; it is set again after every suspension (see run)
-    const hpxfft::util::device_guard device(m.device);
-    // the arguments are checked before any communication (pass the same kind of buffer on every locality: peers of
-    // a locality that rejects its arguments wait in their exchange)
-    cudaStream_t s = hpxfft::util::check_device_arguments(
-        data, capacity_doubles, layout().buffer_doubles, m.device, stream, m.stream.get(), what);
-    try
-    {
-        m.run(reinterpret_cast<double2 *>(data), s, transposed_out_);
-        // the future keeps the polling of the CUDA events alive, also if the object is destroyed before it is ready
-        auto keep = std::make_shared<hpxfft::util::cuda_polling>(hpxfft::util::cuda_polling::acquire());
-        return m.ex.stream_future(s).then([keep](hpx::future<void> &&done) { done.get(); });
-    }
-    catch (...)
-    {
-        // as in fft_3d_r2c: the peers of the mailbox exchange learn about the failure
-        m.ex.fail();
-        m.broken = true;
-        throw;
-    }
+    return hpxfft::util::device_transform(
+        m.busy,
+        m.initialized,
+        m.broken,
+        m.device,
+        { &m.ex },
+        what,
+        [&]
+        {
+            return hpxfft::util::check_device_arguments(
+                data, capacity_doubles, layout().buffer_doubles, m.device, stream, m.stream.get(), what);
+        },
+        [&](cudaStream_t s) { m.run(reinterpret_cast<double2 *>(data), s, transposed_out_); });
 }

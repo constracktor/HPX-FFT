@@ -423,21 +423,8 @@ hpxfft::fft2D::distributed::loop_gpu::impl::run(double2 *const buf, cudaStream_t
 hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop_gpu::fft_2d_r2c()
 {
     impl &m = *impl_;
-    // rejections of the call itself leave the object (and a transform that runs) alone
-    const hpxfft::util::busy_guard busy(m.busy, "fft_2d_r2c of the 2D GPU loop");
-    hpxfft::util::begin_transform(m.ready, "fft_2d_r2c of the 2D GPU loop");
-    try
-    {
-        return host_transform();
-    }
-    catch (...)
-    {
-        // a failure on this locality (in the exchange or anywhere else in the transform): the peers of the mailbox
-        // exchange would wait for its rows
-        m.ex.fail();
-        m.broken = true;
-        throw;
-    }
+    return hpxfft::util::host_transform(
+        m.busy, m.ready, m.broken, { &m.ex }, "fft_2d_r2c of the 2D GPU loop", [] {}, [this] { return host_transform(); });
 }
 
 // upload, run, download
@@ -513,27 +500,18 @@ hpx::future<void> hpxfft::fft2D::distributed::loop_gpu::fft_2d_r2c_device(
     double *const data, const std::size_t capacity_doubles, CUstream_st *const stream)
 {
     impl &m = *impl_;
-    constexpr const char *what = "fft_2d_r2c_device of the 2D GPU loop";
-    hpxfft::util::check_device_state(m.initialized, m.broken, what);
-    const hpxfft::util::busy_guard busy(m.busy, what);
-    // the device is current while this call works; it is set again after every suspension (see run)
-    const hpxfft::util::device_guard device(m.device);
-    // the arguments are checked before any communication (pass the same kind of buffer on every locality: peers of
-    // a locality that rejects its arguments wait in their exchange)
-    cudaStream_t s = hpxfft::util::check_device_arguments(
-        data, capacity_doubles, layout().buffer_doubles, m.device, stream, m.stream.get(), what);
-    try
-    {
-        m.run(reinterpret_cast<double2 *>(data), s, transposed_out_);
-        // the future keeps the polling of the CUDA events alive, also if the object is destroyed before it is ready
-        auto keep = std::make_shared<hpxfft::util::cuda_polling>(hpxfft::util::cuda_polling::acquire());
-        return m.stream_future(s).then([keep](hpx::future<void> &&done) { done.get(); });
-    }
-    catch (...)
-    {
-        // as in fft_2d_r2c: the peers of the mailbox exchange learn about the failure
-        m.ex.fail();
-        m.broken = true;
-        throw;
-    }
+    const std::string what = "fft_2d_r2c_device of the 2D GPU loop";
+    return hpxfft::util::device_transform(
+        m.busy,
+        m.initialized,
+        m.broken,
+        m.device,
+        { &m.ex },
+        what,
+        [&]
+        {
+            return hpxfft::util::check_device_arguments(
+                data, capacity_doubles, layout().buffer_doubles, m.device, stream, m.stream.get(), what);
+        },
+        [&](cudaStream_t s) { m.run(reinterpret_cast<double2 *>(data), s, transposed_out_); });
 }

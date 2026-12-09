@@ -10,7 +10,11 @@
 //   reuse        the buffer is freed right after the future, a second transform on a new buffer, more transforms on
 //                the same object (the exchange epochs)
 //   null_stream  nullptr stream while the legacy default stream is held: the internal stream does not wait for it
-//   wrong_device / capacity / managed   rejected with std::invalid_argument (--expect_what in the message)
+//   wrong_device / capacity / managed   rejected with std::invalid_argument (--expect_what in the message) on every
+//                locality; mailbox: the object then refuses transforms until a new initialize, p2p / all_to_all: it
+//                stays usable
+//   reject_one   only --fail_locality rejects its buffer (too small): its peers end their transform with an error
+//                naming it (mailbox: failure markers) in bounded time; then all initialize again
 #include "../../core/include/hpxfft/2D/distributed/loop_gpu.hpp"
 #include "../../core/include/hpxfft/util/blocks.hpp"
 #include "../common/reference_dft.hpp"
@@ -156,6 +160,51 @@ std::size_t free_memory()
     check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
     check(cudaMemGetInfo(&free, &total), "cudaMemGetInfo");
     return free;
+}
+
+// The state of `f` after a call that this locality rejected (std::invalid_argument): with the mailbox exchange the
+// rejection failed the transform (the peers were told), the object refuses further transforms until a new initialize;
+// with p2p and all_to_all nothing was sent and the object stays usable. Either way a transform then gives the right
+// result. Appends to `what`.
+bool usable_after_rejection(loop_gpu &f,
+                            const hpxfft::util::local_layout &l,
+                            reference::rfft2 &ref,
+                            std::size_t nx,
+                            std::size_t ny,
+                            const std::string &run,
+                            bool transposed,
+                            int device,
+                            std::string &what)
+{
+    double *d = make_buffer(l, ny, l.buffer_doubles);
+    if (run == "mailbox")
+    {
+        bool refused = false;
+        try
+        {
+            f.fft_2d_r2c_device(d, l.buffer_doubles).get();
+        }
+        catch (const std::logic_error &e)
+        {
+            refused = std::string(e.what()).find("initialize again") != std::string::npos;
+        }
+        what += refused ? " then refused" : " then not refused";
+        if (!refused)
+        {
+            check(cudaFree(d), "cudaFree");
+            return false;
+        }
+        // a new initialize of the same object (collective)
+        f.set_transposed_output(transposed);
+        f.initialize(nx, ny, run, "estimate", device);
+        upload(d, input_block(l, ny));
+        what += ", initialized again";
+    }
+    f.fft_2d_r2c_device(d, l.buffer_doubles).get();
+    const double err = max_error(l, output_of(l, d), ref, nx);
+    check(cudaFree(d), "cudaFree");
+    what += " then max_rel_err=" + std::to_string(err);
+    return err < 1e-10;
 }
 
 int hpx_main(hpx::program_options::variables_map &vm)
@@ -377,14 +426,42 @@ int hpx_main(hpx::program_options::variables_map &vm)
                 ok = rejected;
                 if (ok)
                 {
-                    // a rejected call leaves the object usable
-                    d = make_buffer(l, ny, l.buffer_doubles);
-                    f.fft_2d_r2c_device(d, l.buffer_doubles).get();
-                    const double err = max_error(l, output_of(l, d), ref, nx);
-                    check(cudaFree(d), "cudaFree");
-                    what += " then max_rel_err=" + std::to_string(err);
-                    ok = err < 1e-10;
+                    ok = usable_after_rejection(f, l, ref, nx, ny, run, transposed, device, what);
                 }
+            }
+        }
+        else if (mode == "reject_one")
+        {
+            // only locality fail_locality passes a buffer one complex value too small: it rejects the call, its peers
+            // passed their checks and must not wait for its rows (mailbox: they throw with its message, in bounded
+            // time; the launcher's timeout ends a hang)
+            const bool rejecting = static_cast<long>(me) == vm["fail_locality"].as<long>();
+            double *d = make_buffer(l, ny, l.buffer_doubles);
+            const auto start = std::chrono::steady_clock::now();
+            bool expected = false;
+            try
+            {
+                f.fft_2d_r2c_device(d, rejecting ? l.buffer_doubles - 2 : l.buffer_doubles).get();
+                what = "no exception";
+            }
+            catch (const std::invalid_argument &e)
+            {
+                what = std::string("rejected: ") + e.what();
+                expected = rejecting && what.find(expect_what) != std::string::npos;
+            }
+            catch (const std::runtime_error &e)
+            {
+                what = std::string("peer failed: ") + e.what();
+                expected = !rejecting && what.find(expect_what) != std::string::npos;
+            }
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            check(cudaFree(d), "cudaFree");
+            what += " seconds=" + std::to_string(seconds);
+            ok = expected && seconds < 60.0;
+            if (ok)
+            {
+                // every object failed: a new initialize makes them usable
+                ok = usable_after_rejection(f, l, ref, nx, ny, run, transposed, device, what);
             }
         }
         else
@@ -423,7 +500,8 @@ int main(int argc, char **argv)
         "mode", po::value<std::string>()->default_value("equal"), "see the head of the file")(
         "expect_what",
         po::value<std::string>()->default_value(""),
-        "part of the message of the expected std::invalid_argument");
+        "part of the message of the expected std::invalid_argument")(
+        "fail_locality", po::value<long>()->default_value(-1), "the locality that fails (reject_one)");
     hpx::init_params p;
     p.desc_cmdline = desc;
     // run hpx_main on every locality

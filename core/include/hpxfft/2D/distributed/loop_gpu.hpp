@@ -79,8 +79,11 @@ struct loop_gpu
     // suspends in the exchanges and returns once all its work is queued; the future is ready when the stream has
     // passed the end of the transform. The caller keeps the buffer alive (and does not touch it from other streams)
     // until then. Any number of transforms per initialize, one at a time per object (a call while another one of
-    // the same object runs: std::logic_error). If a transform throws, the contents of the buffer are undefined and
-    // the object is unusable until the next initialize (std::logic_error). get_measurement is not updated.
+    // the same object runs: std::logic_error, on this locality only). If a transform throws, the contents of the
+    // buffer are undefined and the object is unusable until the next initialize (std::logic_error). The rejection of
+    // the buffer or the stream is per locality: with the mailbox exchange it fails the transform (the peers are told,
+    // the object needs a new initialize), with p2p and all_to_all the object stays usable and the peers wait (see
+    // hpxfft/util/device_api.hpp, device_transform). get_measurement is not updated.
     hpx::future<void> fft_2d_r2c_device(double *data, std::size_t capacity_doubles, CUstream_st *stream = nullptr);
 
     // Skip the final transpose: the result stays in the layout (y_local, x) and the second exchange is not needed.
