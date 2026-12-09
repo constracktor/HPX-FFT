@@ -2,9 +2,89 @@
 #define vector_3d_H_INCLUDED
 
 #include <hpx/serialization.hpp>
+#include <cstdlib>
+#include <mutex>
+#include <new>
+#include <type_traits>
+#include <unordered_map>
+#include <vector>
 
 namespace hpxfft::util
 {
+namespace detail
+{
+// Optional recycling of large buffers (environment variable HPXFFT_BUFFER_POOL=1, off by default). Freed buffers of at
+// least 1 MiB are kept per size and handed out again, so repeated exchanges reuse the same memory: its pages stay
+// mapped and a registration cache of the network layer can hit. The memory stays in the pool until
+// release_buffer_pool() or the end of the program.
+struct buffer_pool
+{
+    static constexpr std::size_t min_bytes = std::size_t(1) << 20;
+    std::mutex mutex;
+    std::unordered_map<std::size_t, std::vector<void *>> free_lists;
+    bool enabled = [] {
+        const char *e = std::getenv("HPXFFT_BUFFER_POOL");
+        return e != nullptr && e[0] == '1';
+    }();
+    void release()
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        for (auto &kv : free_lists)
+            for (void *p : kv.second)
+                std::free(p);
+        free_lists.clear();
+    }
+    void *get(std::size_t bytes)
+    {
+        if (enabled && bytes >= min_bytes)
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            auto it = free_lists.find(bytes);
+            if (it != free_lists.end() && !it->second.empty())
+            {
+                void *p = it->second.back();
+                it->second.pop_back();
+                return p;
+            }
+        }
+        void *p = std::malloc(bytes);
+        if (p == nullptr)
+            throw std::bad_alloc();
+        return p;
+    }
+    void put(void *p, std::size_t bytes)
+    {
+        if (enabled && bytes >= min_bytes)
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            free_lists[bytes].push_back(p);
+            return;
+        }
+        std::free(p);
+    }
+};
+inline buffer_pool &get_buffer_pool()
+{
+    // never destroyed: vector_3d objects with static storage duration may free their buffers after main
+    static buffer_pool *pool = new buffer_pool;
+    return *pool;
+}
+template <typename T>
+inline T *buffer_alloc(std::size_t n)
+{
+    static_assert(std::is_trivially_default_constructible_v<T> && std::is_trivially_destructible_v<T>);
+    return n == 0 ? nullptr : static_cast<T *>(get_buffer_pool().get(n * sizeof(T)));
+}
+template <typename T>
+inline void buffer_free(T *p, std::size_t n)
+{
+    if (p != nullptr)
+        get_buffer_pool().put(p, n * sizeof(T));
+}
+}  // namespace detail
+
+// frees the buffers kept by the pool
+inline void release_buffer_pool() { detail::get_buffer_pool().release(); }
 
 template <typename T>
 struct vector_3d
@@ -91,13 +171,11 @@ struct vector_3d
     template <typename Archive>
     void load(Archive &ar, const unsigned int)
     {
+        const std::size_t old_size = size_;
         ar >> n_x_ >> n_y_ >> n_z_ >> size_;
-        delete[] values_;  // free any prior buffer (nullptr-safe)
-        values_ = nullptr;
-        if (size_ > 0)
-        {
-            values_ = new T[size_];
-        }
+        // free any prior buffer (nullptr-safe)
+        detail::buffer_free(values_, old_size);
+        values_ = detail::buffer_alloc<T>(size_);
         ar >> hpx::serialization::make_array(values_, size_);
     }
 
@@ -121,7 +199,7 @@ inline vector_3d<T>::vector_3d(std::size_t n_x, std::size_t n_y, std::size_t n_z
     n_y_ = n_y;
     n_z_ = n_z;
     size_ = n_x_ * n_y_ * n_z_;
-    values_ = new T[size_];
+    values_ = detail::buffer_alloc<T>(size_);
 
     for (std::size_t i = 0; i < size_; ++i)
     {
@@ -136,7 +214,7 @@ inline vector_3d<T>::vector_3d(std::size_t n_x, std::size_t n_y, std::size_t n_z
     n_y_ = n_y;
     n_z_ = n_z;
     size_ = n_x_ * n_y_ * n_z_;
-    values_ = new T[size_];
+    values_ = detail::buffer_alloc<T>(size_);
 }
 
 template <typename T>
@@ -146,7 +224,7 @@ inline vector_3d<T>::vector_3d(std::size_t n_x, std::size_t n_y, std::size_t n_z
     n_y_ = n_y;
     n_z_ = n_z;
     size_ = n_x_ * n_y_ * n_z_;
-    values_ = new T[size_];
+    values_ = detail::buffer_alloc<T>(size_);
     std::fill(begin(), end(), v);
 }
 
@@ -158,7 +236,7 @@ inline vector_3d<T>::vector_3d(const vector_3d<T> &src) :
     n_y_(src.n_y_),
     n_z_(src.n_z_)
 {
-    values_ = (size_ > 0) ? new T[size_] : nullptr;
+    values_ = detail::buffer_alloc<T>(size_);
     std::copy(src.begin(), src.end(), begin());
 }
 
@@ -180,7 +258,7 @@ inline vector_3d<T>::vector_3d(vector_3d<T> &&mv) noexcept :
 template <typename T>
 inline vector_3d<T>::~vector_3d()
 {
-    delete[] values_;
+    detail::buffer_free(values_, size_);
 }
 
 template <typename T>
@@ -199,7 +277,7 @@ inline vector_3d<T> &vector_3d<T>::operator=(vector_3d<T> &&mv) noexcept
 {
     if (this != &mv)
     {
-        delete[] values_;
+        detail::buffer_free(values_, size_);
         values_ = mv.values_;
         size_ = mv.size_;
         n_x_ = mv.n_x_;
