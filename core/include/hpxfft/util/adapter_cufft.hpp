@@ -56,7 +56,8 @@ struct plan_base
     // different streams. Throws std::logic_error if the plan is not planned.
     void set_stream(cudaStream_t stream);
 
-    // the stream the next execute is enqueued on
+    // the stream the next execute is enqueued on (the handle given to plan or set_stream, not owned: invalid once its
+    // owner destroys that stream; the library does not use it, for tests and diagnostics)
     cudaStream_t stream() const { return stream_; }
 
     // estimated floating point operations of one execute (5 N log2 N per complex transform of length N, half for r2c)

@@ -117,17 +117,18 @@ class event_sync_guard
     bool marked_ = false;
 };
 
-// Owning CUDA event (timing enabled) with the elapsed time between two events in seconds.
+// Owning CUDA event with the elapsed time between two events in seconds (timing enabled; an event made with
+// timing = false only orders or waits, which is cheaper: cudaEventDisableTiming).
 class cuda_event
 {
   public:
     cuda_event() = default;
 
-    explicit cuda_event(bool create)
+    explicit cuda_event(bool create, bool timing = true)
     {
         if (create)
         {
-            HPXFFT_CUDA_CHECK(cudaEventCreate(&event_));
+            HPXFFT_CUDA_CHECK(cudaEventCreateWithFlags(&event_, timing ? cudaEventDefault : cudaEventDisableTiming));
         }
     }
 

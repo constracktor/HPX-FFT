@@ -54,7 +54,7 @@ struct hpxfft::fft2D::distributed::loop_gpu::impl
     hpxfft::util::cufft_adapter::r2c_many fft_r2c;
     hpxfft::util::cufft_adapter::c2c_many fft_c2c;
     hpxfft::util::device_buffer<char> work_area;
-    hpxfft::util::device_buffer<double2> d_values;  // host API only: the data (buffer_doubles / 2 complex values)
+    hpxfft::util::device_buffer<double2> d_values;  // host API only: the data (max(input, transposed output))
     hpxfft::util::device_buffer<double2> scratch;   // n_y_local x dim_c_x complex: the transposed data
     vector_2d host_values;
     hpxfft::util::cuda_event ev_start, ev_h2d, ev_r2c, ev_pack1, ev_pre_c2c, ev_c2c, ev_pack2, ev_pre_d2h, ev_d2h;
@@ -201,7 +201,7 @@ void hpxfft::fft2D::distributed::loop_gpu::impl::setup(
     ev_pack2 = hpxfft::util::cuda_event(true);
     ev_pre_d2h = hpxfft::util::cuda_event(true);
     ev_d2h = hpxfft::util::cuda_event(true);
-    ev_done = hpxfft::util::cuda_event(true);
+    ev_done = hpxfft::util::cuda_event(true, false);  // waits only
     if (!polling)
     {
         // futures of CUDA events need the polling loop

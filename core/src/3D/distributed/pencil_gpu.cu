@@ -238,7 +238,7 @@ void hpxfft::fft3D::distributed::pencil_gpu::impl::setup(const std::size_t x_loc
     {
         m.ev.emplace_back(true);
     }
-    m.ev_done = hpxfft::util::cuda_event(true);
+    m.ev_done = hpxfft::util::cuda_event(true, false);  // waits only
     if (!m.polling)
     {
         m.polling = hpxfft::util::cuda_polling::acquire();

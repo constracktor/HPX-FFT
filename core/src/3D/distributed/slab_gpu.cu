@@ -212,11 +212,11 @@ void hpxfft::fft3D::distributed::slab_gpu::impl::setup(const std::size_t nx_loca
            &m.ev_x,
            &m.ev_pack2,
            &m.ev_pre_d2h,
-           &m.ev_d2h,
-           &m.ev_done })
+           &m.ev_d2h })
     {
         *e = hpxfft::util::cuda_event(true);
     }
+    m.ev_done = hpxfft::util::cuda_event(true, false);  // waits only
     if (!m.polling)
     {
         m.polling = hpxfft::util::cuda_polling::acquire();
