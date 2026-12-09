@@ -1,13 +1,17 @@
 #include "../../include/hpxfft/util/device_mailbox.hpp"
+#include "../../include/hpxfft/util/fault_injection.hpp"
 
 #include <hpx/include/actions.hpp>
 #include <hpx/include/async.hpp>
 #include <hpx/include/components.hpp>
+#include <hpx/include/post.hpp>
 #include <hpx/include/runtime.hpp>
 #include <hpx/thrust/serialization/device_vector.hpp>
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -16,7 +20,14 @@ namespace
 {
 using hpxfft::util::mailbox::row_t;
 using slot_key = std::tuple<std::string, std::size_t, std::size_t>;
-using slot_map = std::map<slot_key, hpx::promise<row_t>>;
+struct slot
+{
+    hpx::promise<row_t> promise;
+    bool filled = false;  // a row or a failure was set
+};
+using slot_map = std::map<slot_key, slot>;
+// failure markers of the exchanges: (name, source site) -> message
+using failure_map = std::map<std::pair<std::string, std::size_t>, std::string>;
 
 // The slots of this locality: created by whoever comes first (the deposit or the receive), erased once the receive
 // has its row, when the exchange is closed (close) and at the shutdown of the runtime. On the heap and never destroyed:
@@ -26,6 +37,7 @@ struct mailbox_state
 {
     std::mutex mutex;
     slot_map slots;
+    failure_map failures;
     // closed exchanges that may still receive deposits (they did not finish): those are dropped as they arrive
     std::set<std::string> closed;
     bool cleanup_registered = false;
@@ -46,6 +58,7 @@ void clear_all()
     {
         std::lock_guard<std::mutex> lock(s.mutex);
         slots.swap(s.slots);
+        s.failures.clear();
         s.closed.clear();
         s.cleanup_registered = false;
     }
@@ -84,11 +97,41 @@ void deposit(std::string name, std::size_t phase, std::size_t source, row_t row)
         // late: the row goes back to the pool (after the lock is released)
         return;
     }
-    s.slots[{ std::move(name), phase, source }].set_value(std::move(row));
+    slot &sl = s.slots[{ std::move(name), phase, source }];
+    if (!sl.filled)
+    {
+        sl.promise.set_value(std::move(row));
+        sl.filled = true;
+    }
 }
+
+// runs on the destination locality: the site `source` of the exchange `name` failed, its receives (waiting or
+// later ones without a row) throw std::runtime_error(message)
+void deposit_failure(std::string name, std::size_t source, std::string message)
+{
+    mailbox_state &s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!accepting(s) || s.closed.count(name) != 0)
+    {
+        return;
+    }
+    for (auto it = s.slots.lower_bound(slot_key{ name, 0, 0 }); it != s.slots.end() && std::get<0>(it->first) == name;
+         ++it)
+    {
+        if (std::get<2>(it->first) == source && !it->second.filled)
+        {
+            it->second.promise.set_exception(std::make_exception_ptr(std::runtime_error(message)));
+            it->second.filled = true;
+        }
+    }
+    s.failures.emplace(std::make_pair(std::move(name), source), std::move(message));
+}
+
+std::atomic<bool> injected_exchange_failure{ false };
 }  // namespace
 
 HPX_PLAIN_ACTION(deposit, hpxfft_mailbox_deposit_action)
+HPX_PLAIN_ACTION(deposit_failure, hpxfft_mailbox_deposit_failure_action)
 
 hpx::future<hpxfft::util::mailbox::row_t>
 hpxfft::util::mailbox::receive(const std::string &name, const std::size_t phase, const std::size_t source)
@@ -101,7 +144,17 @@ hpxfft::util::mailbox::receive(const std::string &name, const std::size_t phase,
             std::runtime_error("mailbox receive of '" + name + "': the runtime shuts down"));
     }
     const slot_key key{ name, phase, source };
-    hpx::future<row_t> f = s.slots[key].get_future();
+    auto it = s.slots.find(key);
+    if (it == s.slots.end())
+    {
+        // no row yet: if the source failed, none will come
+        if (auto failed = s.failures.find({ name, source }); failed != s.failures.end())
+        {
+            return hpx::make_exceptional_future<row_t>(std::runtime_error(failed->second));
+        }
+        it = s.slots.emplace(key, slot{}).first;
+    }
+    hpx::future<row_t> f = it->second.promise.get_future();
     // the shared state lives on in the future: the slot is erased once it is ready (a row, or a broken promise if the
     // slot was dropped)
     return f.then(
@@ -143,6 +196,10 @@ void hpxfft::util::mailbox::close(const std::string &name, const bool late) noex
                 dropped.insert(s.slots.extract(it));
                 it = next;
             }
+            for (auto it = s.failures.lower_bound({ name, 0 }); it != s.failures.end() && it->first.first == name;)
+            {
+                it = s.failures.erase(it);
+            }
             if (late || !dropped.empty())
             {
                 s.closed.insert(name);
@@ -156,9 +213,36 @@ void hpxfft::util::mailbox::close(const std::string &name, const bool late) noex
     }
 }
 
+void hpxfft::util::mailbox::fail(const std::size_t locality,
+                                 const std::string &name,
+                                 const std::size_t source,
+                                 const std::string &what) noexcept
+{
+    try
+    {
+        hpx::post<hpxfft_mailbox_deposit_failure_action>(
+            hpx::naming::get_id_from_locality_id(locality),
+            name,
+            source,
+            "locality " + std::to_string(hpx::get_locality_id()) + " failed in the mailbox exchange '" + name
+                + "': " + what);
+    }
+    catch (...)
+    {
+        // the peer is not told: it waits as it would without the marker
+    }
+}
+
 std::size_t hpxfft::util::mailbox::pending_slots()
 {
     mailbox_state &s = state();
     std::lock_guard<std::mutex> lock(s.mutex);
-    return s.slots.size();
+    return s.slots.size() + s.failures.size();
+}
+
+void hpxfft::util::testing::inject_exchange_failure() { injected_exchange_failure.store(true); }
+
+bool hpxfft::util::testing::take_injected_exchange_failure() noexcept
+{
+    return injected_exchange_failure.load(std::memory_order_relaxed) && injected_exchange_failure.exchange(false);
 }

@@ -318,6 +318,37 @@ add_gpu_distributed_test(
   --run=p2p
   --overlap=1)
 
+# the exchange of one locality fails before it sends (test hook): with the mailbox
+# exchange the failure markers stop every peer with an error (no hang until the
+# launcher's timeout); in the pencil also the other group of the failed locality
+foreach(case "2;1;0" "4;2;0" "4;0;1")
+  list(GET case 0 l)
+  list(GET case 1 failing)
+  list(GET case 2 tr)
+  add_gpu_distributed_test(
+    gpu_dist_2d_L${l}_40x37_mailbox_fail${failing}_t${tr}
+    test_distributed_gpu_2d
+    ${l}
+    --nx=40
+    --ny=37
+    --run=mailbox
+    --transposed=${tr}
+    --fail_locality=${failing})
+endforeach()
+foreach(case "4;1" "9;4")
+  list(GET case 0 l)
+  list(GET case 1 failing)
+  add_gpu_distributed_test(
+    gpu_dist_3d_pencil_L${l}_12x12x13_mailbox_fail${failing}
+    test_distributed_gpu_3d_pencil
+    ${l}
+    --nx=12
+    --ny=12
+    --nz=13
+    --run=mailbox
+    --fail_locality=${failing})
+endforeach()
+
 # every locality sees all GPUs of the node and runs on one other than device 0
 # (the device current on the worker threads at first): the classes must make
 # their device current again after every wait, on whatever worker thread the

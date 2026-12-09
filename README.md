@@ -88,6 +88,15 @@ conduit, otherwise staged through pinned host memory by HPX itself). The distrib
 - `all_to_all`: `hpx::collectives::all_to_all` with device rows and a pairwise threshold of 0, for comparison (slowest of the three). HPX routes an all_to_all of
   fewer than three sites through a root, so it is only accepted for three or more localities.
 
+Failures: if the transform throws on one locality (a CUDA or allocation error, also before its rows are sent), the
+`mailbox` exchange sends a failure marker to the peers of that locality; their receives then throw a
+`std::runtime_error` naming the failed locality and its error, they fail in turn and tell their own peers (the other
+group of the pencil), so every locality ends the transform with an error. `p2p` and `all_to_all` have no such side
+channel: the peers of a locality that failed before sending wait forever in their `get` / `all_to_all`, as does every
+locality in the barrier of `set_synchronize_after_upload` if one fails before it (stop the job, e.g. with a time limit).
+Rows nobody received (after a failure) are dropped when the object is destroyed or initialized again, and at the
+latest when the HPX runtime shuts down.
+
 Requirements: CUDA 12.4 or newer (12.8 tested; nvcc 13 aborts on HPX archives), and an HPX built with
 `HPX_WITH_CUDA=ON` and `HPX_WITH_THRUST=ON` from a master that has the thrust serialization, e.g. the master of
 2026-12-02 (`e162ab710c03e5d32c34a08bb0a058196ac1cba9`; later masters with the nvcc problem of

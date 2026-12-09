@@ -193,6 +193,8 @@ void hpxfft::fft3D::distributed::slab_gpu::initialize(
 }
 
 hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab_gpu::fft_3d_r2c()
+
+try
 {
     impl &m = *impl_;
     if (m.ready && m.transposed_out_at_initialize != transposed_out_)
@@ -347,4 +349,11 @@ hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab
     // every row sent to this locality was received: no slot of the mailbox is left
     m.ex.finish();
     return result;
+}
+catch (...)
+{
+    // a failure on this locality (in the exchange or anywhere else in the transform): the peers of the mailbox
+    // exchange would wait for its rows
+    impl_->ex.fail();
+    throw;
 }

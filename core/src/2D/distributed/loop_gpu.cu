@@ -198,6 +198,8 @@ void hpxfft::fft2D::distributed::loop_gpu::initialize(
 }
 
 hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop_gpu::fft_2d_r2c()
+
+try
 {
     impl &m = *impl_;
     hpxfft::util::begin_transform(m.ready, "fft_2d_r2c of the 2D GPU loop");
@@ -333,4 +335,11 @@ hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop
     // every row sent to this locality was received: no slot of the mailbox is left
     m.ex.finish();
     return result;
+}
+catch (...)
+{
+    // a failure on this locality (in the exchange or anywhere else in the transform): the peers of the mailbox
+    // exchange would wait for its rows
+    impl_->ex.fail();
+    throw;
 }

@@ -3,6 +3,7 @@
 // compares its output block with a naive DFT reference. Prints one PASS or FAIL line per locality.
 #include "../../core/include/hpxfft/2D/distributed/loop_gpu.hpp"
 #include "../../core/include/hpxfft/util/blocks.hpp"
+#include "../../core/include/hpxfft/util/fault_injection.hpp"
 #include "../common/reference_dft.hpp"
 #include <algorithm>
 #include <cmath>
@@ -25,6 +26,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
     const bool transposed = vm["transposed"].as<bool>();
     const bool expect_throw = vm["expect_throw"].as<bool>();
     const std::string expect_what = vm["expect_what"].as<std::string>();
+    const long fail_locality = vm["fail_locality"].as<long>();
     const std::size_t me = hpx::get_locality_id();
     const std::size_t nl = hpx::get_num_localities(hpx::launch::sync);
     const std::size_t dcy = ny / 2 + 1;
@@ -86,6 +88,26 @@ int hpx_main(hpx::program_options::variables_map &vm)
         else if (!initialized)
         {
             ok = false;
+        }
+        else if (fail_locality >= 0)
+        {
+            // the exchange of locality fail_locality fails before it sends: every locality must stop with an error
+            // that names the injected failure (the peers through the failure markers) instead of waiting for its rows
+            if (static_cast<long>(me) == fail_locality)
+            {
+                hpxfft::util::testing::inject_exchange_failure();
+            }
+            try
+            {
+                f.fft_2d_r2c();
+                ok = false;
+                what = "no exception";
+            }
+            catch (const std::runtime_error &e)
+            {
+                what = std::string("failed: ") + e.what();
+                ok = what.find("injected exchange failure") != std::string::npos;
+            }
         }
         else
         {
@@ -163,6 +185,9 @@ int main(int argc, char **argv)
         "run", po::value<std::string>()->default_value("p2p"), "p2p | all_to_all")(
         "transposed", po::value<bool>()->default_value(false), "transposed output")(
         "expect_throw", po::value<bool>()->default_value(false), "initialize must be rejected")(
+        "fail_locality",
+        po::value<long>()->default_value(-1),
+        "the exchange of this locality fails (test hook): the transform must throw everywhere")(
         "expect_what",
         po::value<std::string>()->default_value(""),
         "part of the message of the expected std::invalid_argument")(

@@ -165,6 +165,34 @@ int mailbox_entrypoint(int, char **)
         CHECK(mailbox::pending_slots() == 1);
     }
     CHECK(mailbox::pending_slots() == 0);
+    // failure marker of source 1: its receives without a row throw (the waiting one and later ones), a row that
+    // arrived before the marker is still received
+    {
+        mailbox::send(0, "slots/failed", 0, 1, make_row(count)).get();
+        hpx::future<comm_row_t> waiting = mailbox::receive("slots/failed", 1, 1);
+        mailbox::fail(0, "slots/failed", 1, "boom");
+        auto message_of = [](hpx::future<comm_row_t> f)
+        {
+            try
+            {
+                f.get();
+            }
+            catch (const std::runtime_error &e)
+            {
+                return std::string(e.what());
+            }
+            return std::string("no exception");
+        };
+        const std::string what = message_of(std::move(waiting));
+        CHECK(what.find("boom") != std::string::npos);
+        CHECK(what.find("locality 0") != std::string::npos);
+        CHECK(message_of(mailbox::receive("slots/failed", 2, 1)).find("boom") != std::string::npos);
+        CHECK(mailbox::receive("slots/failed", 0, 1).get().size() == 2 * count);
+        // the marker
+        CHECK(mailbox::pending_slots() == 1);
+        mailbox::close("slots/failed", true);
+        CHECK(mailbox::pending_slots() == 0);
+    }
     // left for the shutdown of the runtime
     mailbox::send(0, "slots/shutdown", 0, 0, make_row(count)).get();
     CHECK(mailbox::pending_slots() == 1);

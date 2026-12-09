@@ -226,6 +226,8 @@ void hpxfft::fft3D::distributed::pencil_gpu::initialize(
 }
 
 hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pencil_gpu::fft_3d_r2c()
+
+try
 {
     impl &m = *impl_;
     if (m.ready && m.transposed_out_at_initialize != transposed_out_)
@@ -422,4 +424,12 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
     m.ex_a.finish();
     m.ex_b.finish();
     return result;
+}
+catch (...)
+{
+    // a failure on this locality (in the exchange or anywhere else in the transform): the peers of the mailbox
+    // exchange would wait for its rows
+    impl_->ex_a.fail();
+    impl_->ex_b.fail();
+    throw;
 }

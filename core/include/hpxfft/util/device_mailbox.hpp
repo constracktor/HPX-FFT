@@ -80,7 +80,13 @@ send(std::size_t locality, const std::string &name, std::size_t phase, std::size
 // The mailbox also empties itself in a shutdown function of the runtime, so no row or promise outlives it.
 void close(const std::string &name, bool late) noexcept;
 
-// slots held on this locality (rows not yet received and receives still waiting), for tests and diagnostics
+// Failure marker: tells the locality `locality` that the site `source` of the exchange `name` failed (sent by a site
+// that cannot send its rows any more). Its receives from `source` that have no row then throw std::runtime_error with
+// the locality of the sender and `what`, instead of waiting forever. Fire and forget: never waits, never throws.
+void fail(std::size_t locality, const std::string &name, std::size_t source, const std::string &what) noexcept;
+
+// entries held on this locality (rows not yet received, receives still waiting, failure markers), for tests and
+// diagnostics
 std::size_t pending_slots();
 }  // namespace hpxfft::util::mailbox
 #endif  // hpxfft_util_device_mailbox_H_INCLUDED

@@ -9,8 +9,10 @@
 #include "cuda_stream.hpp"
 #include "device_buffer.hpp"
 #include "device_mailbox.hpp"
+#include "fault_injection.hpp"
 #include <algorithm>
 #include <cstdlib>
+#include <exception>
 #include <functional>
 #include <hpx/async_cuda/cuda_future.hpp>
 #include <hpx/modules/collectives.hpp>
@@ -89,7 +91,9 @@ class device_exchange
 
     // `flag`: "p2p" (per-peer channel communicator named `basename`, collective), "all_to_all"
     // (hpx::collectives::all_to_all by name, at least three sites) or "mailbox" (plain action that deposits the row in
-    // the mailbox of the destination, see device_mailbox.hpp). The sites 0 .. n - 1 of the exchange are the localities
+    // the mailbox of the destination, see device_mailbox.hpp). Failures: only the mailbox exchange tells the peers
+    // when a site fails (fail()); with p2p and all_to_all a site that throws before it sent its rows leaves its peers
+    // waiting forever in their get / all_to_all (nothing cancels them). The sites 0 .. n - 1 of the exchange are the localities
     // `site_to_locality[site]` (default: the same numbers).
     void initialize(const std::string &basename_,
                     const std::size_t num_localities_,
@@ -107,6 +111,7 @@ class device_exchange
         mailbox_mode = flag == "mailbox";
         site_to_locality = std::move(site_to_locality_);
         open = mailbox_mode;
+        failed = false;
         if (site_to_locality.empty())
         {
             for (std::size_t i = 0; i < num_localities; ++i)
@@ -142,6 +147,50 @@ class device_exchange
     // The transform is done with the exchange: every row sent to this locality was received (no late deposits).
     void finish() { open = false; }
 
+    // To be called in a handler of the exception that ends the transform on this locality (also one thrown outside
+    // the exchange): for the mailbox exchange a failure marker (with the message of the exception) goes to every peer,
+    // whose receives from this site then throw instead of waiting for rows that never come; those peers fail in turn
+    // and tell their own peers (the other group of the pencil). Once per transform and only before it finished; never
+    // waits, never throws. The p2p and all_to_all exchanges have no such side channel: their peers wait (see the
+    // README, GPU support).
+    void fail() noexcept
+    {
+        if (!open)
+        {
+            return;
+        }
+        open = false;
+        failed = true;
+        std::string what = "unknown error";
+        try
+        {
+            if (const std::exception_ptr current = std::current_exception())
+            {
+                std::rethrow_exception(current);
+            }
+        }
+        catch (const std::exception &e)
+        {
+            try
+            {
+                what = e.what();
+            }
+            catch (...)
+            {
+            }
+        }
+        catch (...)
+        {
+        }
+        for (std::size_t site = 0; site < num_localities; ++site)
+        {
+            if (site != this_locality)
+            {
+                mailbox::fail(site_to_locality[site], basename, this_locality, what);
+            }
+        }
+    }
+
     void set_device() const { HPXFFT_CUDA_CHECK(cudaSetDevice(device)); }
 
     hpx::future<void> stream_future(cudaStream_t s) const
@@ -176,7 +225,7 @@ class device_exchange
     {
         if (mailbox_mode && !basename.empty())
         {
-            mailbox::close(basename, open);
+            mailbox::close(basename, open || failed);
         }
         open = false;
     }
@@ -228,6 +277,7 @@ class device_exchange
         // no reallocation (and with it no bad_alloc) between posting a receive and storing its future
         unpacked.reserve(L);
         sends.reserve(L);
+        std::exception_ptr failure;
         try
         {
             // post the receives first: they do not depend on the packing
@@ -240,6 +290,10 @@ class device_exchange
                                        *channel, hpx::collectives::that_site_arg(src), hpx::collectives::tag_arg(phase));
                 unpacked.push_back(incoming.then([this, src, &unpack](hpx::future<comm_row_t> &&f)
                                                  { return handle_received(src, f.get(), unpack); }));
+            }
+            if (testing::take_injected_exchange_failure())
+            {
+                throw std::runtime_error("injected exchange failure");
             }
             pack_done.get();
             // the wait may resume this HPX thread on a worker thread with another current device: the sends allocate
@@ -263,16 +317,24 @@ class device_exchange
         }
         catch (...)
         {
+            // A peer waits for the rows of this locality, and this locality below for the rows of its peers, which
+            // may have failed alike: the failure markers go out first.
+            failure = std::current_exception();
+            fail();
+        }
+        if (failure)
+        {
             // the packing still writes the rows, which the caller frees during the unwinding; the continuations of
             // the posted receives use this object and `unpack`: all of it must be done before the exception leaves
-            // this frame
+            // this frame. Waited for outside the handler: the HPX thread may resume on another worker thread, which
+            // does not know the exception being handled (a rethrow there terminates).
             if (pack_done.valid())
             {
                 pack_done.wait();
             }
             hpx::wait_all_nothrow(unpacked);
             hpx::wait_all_nothrow(sends);
-            throw;
+            std::rethrow_exception(failure);
         }
         // all of them first, then the first exception (if any)
         hpx::wait_all_nothrow(unpacked);
@@ -304,6 +366,7 @@ class device_exchange
                 .get();
         std::vector<hpx::future<void>> unpacked;
         unpacked.reserve(num_localities);
+        std::exception_ptr failure;
         try
         {
             // like the rows of the p2p exchange: a row on another device is copied over first, every row stays alive
@@ -315,10 +378,14 @@ class device_exchange
         }
         catch (...)
         {
-            hpx::wait_all_nothrow(unpacked);
-            throw;
+            failure = std::current_exception();
         }
+        // outside the handler (see exchange_p2p)
         hpx::wait_all_nothrow(unpacked);
+        if (failure)
+        {
+            std::rethrow_exception(failure);
+        }
         for (auto &f : unpacked)
         {
             f.get();
@@ -330,7 +397,8 @@ class device_exchange
     int device = 0;
     bool all_to_all = false;
     bool mailbox_mode = false;
-    bool open = false;  // mailbox exchange initialized, its transform not finished
+    bool open = false;    // mailbox exchange initialized, its transform not finished
+    bool failed = false;  // failure markers sent
     std::vector<std::size_t> site_to_locality;
     std::vector<cuda_stream> recv_streams;  // one per source locality
     std::optional<hpx::collectives::channel_communicator> channel;
