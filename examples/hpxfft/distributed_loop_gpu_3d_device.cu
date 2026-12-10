@@ -94,7 +94,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
     cudaStream_t stream;
     check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking), "cudaStreamCreate");
     hpx::distributed::barrier barrier(std::string("hpxfft_example_3d_device_barrier_") + kName);
-    // every iteration is printed as "iteration;<i>;<total>;<h2d>;<d2h>;<sync>;<fft>" (seconds, the layout of the host
+    // every iteration is printed by locality 0 as "iteration;<i>;<total>;<h2d>;<d2h>;<sync>;<fft>" (seconds, the layout of the host
     // examples with h2d = d2h = 0): sync is the barrier before the transform, fft the call of fft_3d_r2c_device until
     // its future is ready, total = sync + fft
     double total = 0.0, fft = 0.0;
@@ -120,6 +120,13 @@ int hpx_main(hpx::program_options::variables_map &vm)
         {
             std::cout << "iteration;" << iteration << ";" << total << ";0;0;" << start_fft - start_sync << ";" << fft
                       << std::endl;
+        }
+        if (repeat > 1)
+        {
+            // the time of every locality: the transform ends when the slowest one is done (max over the rankiter lines)
+            std::cout << ("rankiter;" + std::to_string(me) + ";" + std::to_string(iteration) + ";" + std::to_string(fft)
+                          + "\n")
+                      << std::flush;
         }
     }
     check(cudaSetDevice(current), "cudaSetDevice");
