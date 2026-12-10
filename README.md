@@ -143,7 +143,8 @@ locality in the barrier of `set_synchronize_after_upload` if one fails before it
 Rows nobody received (after a failure) are dropped when the object is destroyed or initialized again, and at the
 latest when the HPX runtime shuts down.
 
-Requirements: CUDA 12.4 or newer (12.8 tested; nvcc 13 aborts on HPX archives), and an HPX built with
+Requirements: CUDA 12.8 (earlier nvcc versions do not compile the stdexec of HPX master; nvcc 13 aborts on HPX
+archives), and an HPX built with
 `HPX_WITH_CUDA=ON` and `HPX_WITH_THRUST=ON` from a master that has the thrust serialization, e.g. the master of
 2026-12-02 (`e162ab710c03e5d32c34a08bb0a058196ac1cba9`; later masters with the nvcc problem of
 `task_size_chunk_size.hpp` need a patched header). For direct device-to-device transfers add

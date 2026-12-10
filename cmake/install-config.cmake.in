@@ -21,7 +21,7 @@ if(HPXFFT_WITH_CUDA AND (HPXFFT_CUDA_ARCHITECTURES STREQUAL ""
 endif()
 if(HPXFFT_WITH_CUDA)
   enable_language(CUDA)
-  find_dependency(CUDAToolkit 12.4)
+  find_dependency(CUDAToolkit 12.8)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/HPXFFTTargets.cmake")

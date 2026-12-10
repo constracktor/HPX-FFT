@@ -11,13 +11,7 @@
 #include <hpx/modules/thrust.hpp>
 #include <hpx/thrust/allocator.hpp>
 #include <string>
-// Thrust's element construction (the construct1_via_allocator functor that row_policy's for_each_n matches) lives in
-// value_initialize_range.h since CUDA 12.8 (CCCL 2.7) and in default_construct_range.h before (CUDA 12.4 to 12.6)
-#if __has_include(<thrust/detail/allocator/value_initialize_range.h>)
 #include <thrust/detail/allocator/value_initialize_range.h>
-#else
-#include <thrust/detail/allocator/default_construct_range.h>
-#endif
 #include <thrust/device_vector.h>
 #include <thrust/system/cuda/execution_policy.h>
 #include <type_traits>

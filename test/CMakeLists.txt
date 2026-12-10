@@ -40,6 +40,6 @@ add_subdirectory(distributed)
 
 # GPU (cuFFT) tests, when the installed HPXFFT has the cuFFT backend
 if(HPXFFT_WITH_CUDA)
-  find_package(CUDAToolkit 12.4 REQUIRED)
+  find_package(CUDAToolkit 12.8 REQUIRED)
   add_subdirectory(gpu)
 endif()
