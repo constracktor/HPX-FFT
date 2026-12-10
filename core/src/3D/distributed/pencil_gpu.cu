@@ -32,10 +32,8 @@ using hpxfft::util::make_row;
 //   exchange A within the group of the same pos_x (index pos_y): z blocks out, y blocks in
 //   scratch (xl, zl, ny)   y transform (contiguous)
 //   exchange B within the group of the same pos_y (index pos_x): y blocks out, x blocks in
-//   buffer  (yl, zl, nx)   x transform (contiguous); the transposed output. The input in the buffer is consumed once
-//                          exchange A has returned (it waits for its packing on the stream before it sends). With
-//                          uneven z blocks this block is larger than the input on the first localities of a group:
-//                          the buffer has room for the larger of the two, also for the natural output.
+//   buffer  (yl, zl, nx)   x transform (contiguous); the transposed output. The input is consumed once exchange A has
+//                          returned. With uneven z blocks the buffer has room for the larger of input and output.
 //   exchange B back to the scratch, exchange A back to the buffer (natural output)
 struct hpxfft::fft3D::distributed::pencil_gpu::impl
 {

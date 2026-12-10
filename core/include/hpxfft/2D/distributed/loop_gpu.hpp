@@ -17,20 +17,14 @@ struct CUstream_st;
 
 namespace hpxfft::fft2D::distributed
 {
-// Distributed 2D real-to-complex FFT with one GPU per locality: cuFFT for the 1D transforms (batched), GPU kernels for
-// the packing and the transposes, and the exchange between the GPUs through hpx::thrust::device_vector parcels (device
-// memory goes straight to the network when HPX has a CUDA-aware parcelport or a device conduit, otherwise HPX stages it
-// through pinned host memory). Same data layout and blocks as the CPU class `loop`: every locality holds n_x_local
-// rows of 2 * (ny / 2 + 1) doubles; after the transform the y frequencies are split over the localities (the first
-// ny / 2 + 1 mod L localities hold one more), or, with set_transposed_output(true), the result stays in the layout
-// (y_local, x).
+// Distributed 2D real-to-complex FFT with one GPU per locality: cuFFT for the 1D transforms, GPU kernels for the packing
+// and the transposes, and the exchange between the GPUs through hpx::thrust::device_vector parcels. Same data layout
+// and blocks as the CPU class `loop`; with set_transposed_output(true) the result stays in the layout (y_local, x).
 //
-// Two ways to use it: the host API (initialize with the data, fft_2d_r2c: host in, host out, one transform per
-// initialize) and the device-resident API (initialize with the shape, then any number of fft_2d_r2c_device on a
-// device buffer of the caller, see there). The host API is the device-resident transform on an internal buffer with
-// the copies around it.
+// Host API: initialize with the data, fft_2d_r2c (host in, host out, one transform per initialize).
+// Device-resident API: initialize with the shape, then any number of fft_2d_r2c_device on a device buffer of the caller.
 //
-// The class lives in a CUDA translation unit (loop_gpu.cu); the header does not include any CUDA or Thrust header.
+// The class lives in a CUDA translation unit (loop_gpu.cu); the header includes no CUDA or Thrust header.
 struct loop_gpu
 {
   public:
@@ -69,22 +63,16 @@ struct loop_gpu
     // y frequencies of this locality, like cuFFTMp's Y-slab layout). buffer_doubles is the capacity the buffer needs.
     hpxfft::util::local_layout layout() const;
 
-    // Device-resident forward transform in place on `data`: device memory of the caller on the device of this object
-    // (cudaMalloc / cudaMallocAsync; managed or host memory, or memory of another device: std::invalid_argument), 16
-    // byte aligned, with room for capacity_doubles >= layout().buffer_doubles doubles (std::invalid_argument
-    // otherwise), holding the input block of layout(); the result replaces it (layout()). `stream`: the CUDA stream of
-    // the caller (nullptr: the internal stream of the object, not the legacy default stream; cudaStreamPerThread:
-    // std::invalid_argument). The transform is
-    // ordered after the work already queued on `stream`, and work queued on `stream` after the call is ordered after
-    // the transform. Collective (every locality calls it, on an HPX thread, with the same transposed setting): it
-    // suspends in the exchanges and returns once all its work is queued; the future is ready when the stream has
-    // passed the end of the transform. The caller keeps the buffer alive (and does not touch it from other streams)
-    // until then. Any number of transforms per initialize, one at a time per object (a call or an initialize while
-    // a transform of the same object runs: std::logic_error, on this locality only). If a transform throws, the contents of the
-    // buffer are undefined and the object is unusable until the next initialize (std::logic_error). The rejection of
-    // the buffer or the stream is per locality: with the mailbox exchange it fails the transform (the peers are told,
-    // the object needs a new initialize), with p2p and all_to_all the object stays usable and the peers wait (see
-    // hpxfft/util/device_api.hpp, device_transform). get_measurement is not updated.
+    // Device-resident forward transform in place on `data`: a device buffer of the caller on the device of this object,
+    // 16 byte aligned, with room for capacity_doubles >= layout().buffer_doubles doubles, holding the input block of
+    // layout(); the result replaces it (std::invalid_argument for other memory, a too small buffer or
+    // cudaStreamPerThread). `stream`: the stream of the caller (nullptr: the internal stream of the object); the
+    // transform is ordered with the work queued on it.
+    // Collective: every locality calls it on an HPX thread with the same transposed setting. The future is ready when
+    // the stream has passed the end of the transform; the caller keeps the buffer alive until then.
+    // One transform at a time per object (std::logic_error otherwise). If a transform throws, the object needs a new
+    // initialize. A rejected buffer or stream fails the transform with the mailbox exchange (the peers are told), with
+    // p2p and all_to_all the peers wait (see hpxfft/util/device_api.hpp). get_measurement is not updated.
     hpx::future<void> fft_2d_r2c_device(double *data, std::size_t capacity_doubles, CUstream_st *stream = nullptr);
 
     // Skip the final transpose: the result stays in the layout (y_local, x) and the second exchange is not needed.

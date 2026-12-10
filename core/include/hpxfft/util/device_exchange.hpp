@@ -91,10 +91,9 @@ class device_exchange
 
     // `flag`: "p2p" (per-peer channel communicator named `basename`, collective), "all_to_all"
     // (hpx::collectives::all_to_all by name, at least three sites) or "mailbox" (plain action that deposits the row in
-    // the mailbox of the destination, see device_mailbox.hpp). Failures: only the mailbox exchange tells the peers
-    // when a site fails (fail()); with p2p and all_to_all a site that throws before it sent its rows leaves its peers
-    // waiting forever in their get / all_to_all (nothing cancels them). The sites 0 .. n - 1 of the exchange are the localities
-    // `site_to_locality[site]` (default: the same numbers).
+    // the mailbox of the destination, see device_mailbox.hpp). Only the mailbox exchange tells the peers when a site
+    // fails (fail()); with p2p and all_to_all a site that throws before it sent its rows leaves its peers waiting. The
+    // sites 0 .. n - 1 are the localities `site_to_locality[site]` (default: the same numbers).
     void initialize(const std::string &basename_,
                     const std::size_t num_localities_,
                     const std::size_t this_locality_,
@@ -152,12 +151,10 @@ class device_exchange
     static constexpr std::size_t max_phases = 8;
 
     // Starts a transform on the exchange (collective: every site calls it once per transform, before its first
-    // exchange). The first transform after initialize keeps the epoch 0, every further one takes the next epoch: the
-    // exchanges of a transform carry the tag epoch * max_phases + phase (mailbox phase, channel tag, all_to_all
-    // generation - 1), so rows of different transforms never meet, and the mailbox exchange is open again (rows may
-    // arrive until finish). Without begin the exchange runs one transform per initialize (epoch 0) as before. Throws
-    // std::logic_error if the previous transform neither finished nor failed, or after a failure (fail(): initialize
-    // again).
+    // exchange). The first transform after initialize has the epoch 0, every further one the next epoch: the exchanges
+    // of a transform carry the tag epoch * max_phases + phase, so rows of different transforms never meet. Without
+    // begin the exchange runs one transform per initialize. Throws std::logic_error if the previous transform neither
+    // finished nor failed, or after a failure (initialize again).
     void begin()
     {
         if (broken)
@@ -205,15 +202,11 @@ class device_exchange
         in_transform = false;
     }
 
-    // To be called in a handler of the exception that ends the transform on this locality (also one thrown outside
-    // the exchange, before begin or after finish): this site takes part in no further transform of the exchange
-    // (until initialize). For the mailbox exchange a failure marker (with the message of the exception) goes to every
-    // peer, whose receives from this site that have no row then throw instead of waiting for rows that never come;
-    // those peers fail in turn and tell their own peers (the other group of the pencil). The markers are sent once
-    // per initialize, also after finish: a marker is not tied to a transform, rows this site already sent stay
-    // valid (a peer still receives them), only the receives of later rows throw (the next transform of a peer that
-    // completed this one). Never waits, never throws. The p2p and all_to_all exchanges have no such side channel:
-    // their peers wait (see the README, GPU support).
+    // To be called in a handler of the exception that ends the transform on this locality: this site takes part in no
+    // further transform of the exchange (until initialize). With the mailbox exchange a failure marker (with the
+    // message of the exception) goes to every peer, whose receives from this site that have no row then throw instead
+    // of waiting; rows already sent stay valid. Never waits, never throws. The p2p and all_to_all exchanges have no
+    // such side channel: their peers wait (see the README, GPU support).
     void fail() noexcept
     {
         broken = true;
@@ -266,9 +259,8 @@ class device_exchange
 
     // Exchange of one phase. rows[d] (d != this locality; all of them for all_to_all) holds the block for locality d
     // and is sent; `unpack(src, block, stream)` enqueues the kernel that moves the block received from locality `src`
-    // to its place and runs on a stream of its own, so the unpacking of one block overlaps the transfer of the others.
-    // Returns when all blocks are unpacked. `pack_done` is ready once the rows were written (they must not be
-    // serialized before).
+    // to its place, on a stream of its own so that it overlaps the transfer of the other blocks. Returns when all
+    // blocks are unpacked. `pack_done` is ready once the rows were written (they must not be serialized before).
     using unpack_fn = std::function<void(std::size_t, const double2 *, cudaStream_t)>;
 
     void exchange(

@@ -140,19 +140,14 @@ inline void fail_exchanges(const exchange_list exchanges) noexcept
     }
 }
 
-// The entry of the device-resident transform of the distributed GPU classes (fft_2d_r2c_device, fft_3d_r2c_device).
-// Rejections:
-//  - local (nothing is sent; the object, and a transform of it that runs, stay as they are): a call while another
-//    transform of the object runs, a call before a successful initialize (std::logic_error). Under correct use they
-//    hold or fail alike on every locality (initialize is collective).
-//  - per locality (before any communication, but they may differ between localities): a previous transform failed
-//    (std::logic_error), the arguments (check_arguments: buffer and stream, std::invalid_argument). With the mailbox
-//    exchange such a rejection fails the transform: failure markers go to the peers, whose transform then throws
-//    instead of waiting, and the object needs a new initialize. The p2p and all_to_all exchanges cannot tell the
-//    peers: nothing is sent, the object stays usable after an argument error, and peers that passed their checks wait
-//    in their exchange.
+// Entry of the device-resident transform of the distributed GPU classes (fft_2d_r2c_device, fft_3d_r2c_device).
+// Local rejections (nothing is sent): a call while another transform of the object runs, a call before initialize
+// (std::logic_error).
+// Per locality rejections (before any communication): an earlier failed transform (std::logic_error), bad arguments
+// (check_arguments, std::invalid_argument). With the mailbox exchange the peers are told and their transform throws;
+// with p2p and all_to_all they wait in their exchange.
 // check_arguments() returns the stream to run on; run(stream) queues the transform and finishes the exchanges. An
-// exception from either fails the exchanges (markers with the mailbox exchange, also after finish) and the object.
+// exception from either fails the exchanges and the object.
 template <typename CheckArguments, typename Run>
 hpx::future<void> device_transform(std::atomic<bool> &busy,
                                    const bool &initialized,

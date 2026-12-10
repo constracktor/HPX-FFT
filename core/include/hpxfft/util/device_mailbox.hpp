@@ -3,10 +3,9 @@
 #define hpxfft_util_device_mailbox_H_INCLUDED
 
 // Mailbox exchange of device rows (the "mailbox" exchange of the GPU classes): the sender calls a plain action on the
-// destination locality, which deposits the row (an hpx::thrust::device_vector argument, sent as a device chunk) in a
-// mailbox keyed by (exchange name, phase, source site); the receiver takes it out, which frees the slot. In contrast to the get of a channel
-// communicator HPX does not copy the received row. For translation units compiled by nvcc (the implementation lives in
-// device_mailbox.cu).
+// destination locality, which deposits the row (an hpx::thrust::device_vector sent as a device chunk) in a mailbox
+// keyed by (exchange name, phase, source site); the receiver takes it out. In contrast to the get of a channel
+// communicator HPX does not copy the received row. For translation units compiled by nvcc (device_mailbox.cu).
 #include <cstddef>
 #include <hpx/future.hpp>
 #include <hpx/modules/thrust.hpp>
@@ -25,12 +24,11 @@
 
 namespace hpxfft::util::mailbox
 {
-// Rows are written completely by the pack before they are read (and HPX's receive overwrites them): their elements need
-// no initialization. hpx::thrust::device_vector value-initializes in resize, a fill kernel plus a synchronization per
-// row. thrust::no_init (CCCL >= 3.1) is not available with CUDA 12.8, so the allocator below skips the construction:
-// with a construct(T *) member, Thrust value-initializes through for_each_n on the allocator's system, which the
-// overload for row_policy turns into nothing. Every other algorithm on row_policy runs on the CUDA backend like
-// thrust::cuda::tag (default stream, synchronous).
+// Rows are written completely by the pack before they are read: their elements need no initialization, but
+// hpx::thrust::device_vector value-initializes in resize (a fill kernel plus a synchronization per row).
+// thrust::no_init needs CCCL >= 3.1, so the allocator below skips the construction: the construct(T *) member makes
+// Thrust initialize through for_each_n on the allocator's system, which the overload for row_policy turns into
+// nothing. Every other algorithm on row_policy runs on the CUDA backend like thrust::cuda::tag.
 struct row_policy : thrust::cuda_cub::execution_policy<row_policy>
 {
 };
