@@ -101,14 +101,12 @@ inline cudaStream_t check_device_arguments(const double *data,
                                     + ": cudaStreamPerThread is not supported (the call may resume on another OS "
                                       "thread): pass a stream created with cudaStreamCreate, or nullptr");
     }
-#if CUDART_VERSION >= 12080
     int stream_device = -1;
     if (cudaStreamGetDevice(stream, &stream_device) != cudaSuccess || stream_device != device)
     {
         (void) cudaGetLastError();
         throw std::invalid_argument(what + ": the stream does not belong to device " + std::to_string(device));
     }
-#endif
     return stream;
 }
 
