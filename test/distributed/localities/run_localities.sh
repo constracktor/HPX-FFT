@@ -2,7 +2,8 @@
 # Run a test executable on N localities of this machine (like hpxrun.py -l N): run_localities.sh <localities> <exe> [args...]
 # Uses the default HPX ports; CMake serializes these tests with a resource lock. Fails if any locality fails, if the
 # number of PASS lines differs from the number of localities, or if the run takes longer than 180 s. A locality that
-# fails or is killed by the timeout is reported with its exit code and whether it printed its PASS line first.
+# fails is reported with its exit code, one that hits the timeout as still running, and both with whether they printed
+# their PASS line first.
 n=$1; exe=$2; shift 2
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
