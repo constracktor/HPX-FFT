@@ -153,7 +153,7 @@ jobs:
   cuda-build:
     name: build (cuda, compile only)
     runs-on: ubuntu-24.04
-    container: nvidia/cuda:12.6.3-devel-ubuntu24.04
+    container: nvidia/cuda:12.8.1-devel-ubuntu24.04
     env:
       HPX_COMMIT: e162ab710c03e5d32c34a08bb0a058196ac1cba9
       DEBIAN_FRONTEND: noninteractive
@@ -171,7 +171,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: /opt/hpx
-        key: hpx-cuda12.6-gcc13-${{ env.HPX_COMMIT }}
+        key: hpx-cuda12.8-gcc13-${{ env.HPX_COMMIT }}
 
     - name: Build HPX master with CUDA and Thrust
       if: steps.cache-hpx.outputs.cache-hit != 'true'
