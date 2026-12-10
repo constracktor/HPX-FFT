@@ -162,8 +162,11 @@ hpx::future<void> device_transform(std::atomic<bool> &busy,
     {
         throw std::logic_error(what + " needs a successful initialize: call initialize first");
     }
-    // the device is current while this call works; run sets it again after every suspension
-    const device_guard current(device);
+    // the current device belongs to the OS thread and is not restored: run sets it again after every suspension
+    if (device >= 0)
+    {
+        HPXFFT_CUDA_CHECK(cudaSetDevice(device));
+    }
     if (broken)
     {
         reject_broken(exchanges, what);
