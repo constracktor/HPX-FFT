@@ -208,3 +208,83 @@ jobs:
     - name: Test (the GPU tests skip)
       working-directory: test/build
       run: ctest --output-on-failure -L gpu --no-tests=error
+
+  # Same compile-only job, but HPX master (with CUDA and Thrust) comes from spack: the hpx recipe of the hpx_release
+  # branch of spack-packages applies the nvcc patches that the stdexec of HPX master needs (spack-repo/environments/
+  # hpxfft_ci_cuda.yaml). CUDA 12.8 is the one of the container; there is no GPU, so the GPU tests skip themselves.
+  cuda-spack:
+    name: build (cuda, spack, compile only)
+    runs-on: ubuntu-24.04
+    container: nvidia/cuda:12.8.1-devel-ubuntu24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      SPACK_COLOR: always
+      FORCE_UNSAFE_CONFIGURE: 1
+    steps:
+    - name: Install dependencies
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends git ca-certificates curl xz-utils bzip2 unzip patch file make \
+          python3 cmake ninja-build pkg-config gcc-13 g++-13 gfortran-13 libfftw3-dev libopenmpi-dev openmpi-bin
+
+    - uses: actions/checkout@v4
+
+    - name: Set up Spack
+      uses: spack/setup-spack@v2
+      with:
+        ref: releases/v1.1
+        color: true
+        path: spack
+
+    - name: Choose environment
+      run: cp spack-repo/environments/hpxfft_ci_cuda.yaml spack.yaml
+
+    - name: Find compilers
+      run: |
+        . spack/share/spack/setup-env.sh
+        spack compiler find
+
+    - name: Concretize
+      run: |
+        . spack/share/spack/setup-env.sh
+        spack -e . concretize
+
+    - name: Cache the spack installation
+      uses: actions/cache@v4
+      with:
+        path: spack/opt/spack
+        key: spack-cuda12.8-gcc13-${{ hashFiles('spack-repo/environments/hpxfft_ci_cuda.yaml') }}
+
+    - name: Install
+      run: |
+        . spack/share/spack/setup-env.sh
+        spack -e . install --no-check-signature
+
+    - name: Build/install HPX-FFT with the cuFFT backend
+      run: |
+        . spack/share/spack/setup-env.sh
+        spack env activate .
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 \
+          -DCMAKE_CUDA_HOST_COMPILER=g++-13 -DCMAKE_CUDA_ARCHITECTURES=80 -DHPXFFT_WITH_CUDA=ON \
+          -DHPXFFT_ENABLE_FORMAT_TARGETS=OFF -DHPX_DIR=$(dirname $(find $(spack location -i hpx) -name HPXConfig.cmake | head -1)) \
+          -DCMAKE_INSTALL_PREFIX=$GITHUB_WORKSPACE/install
+        cmake --build build -j 4
+        cmake --install build
+
+    - name: Build tests
+      run: |
+        . spack/share/spack/setup-env.sh
+        spack env activate .
+        cmake -S test -B test/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-13 \
+          -DCMAKE_CUDA_HOST_COMPILER=g++-13 -DCMAKE_CUDA_ARCHITECTURES=80 \
+          -DHPX_DIR=$(dirname $(find $(spack location -i hpx) -name HPXConfig.cmake | head -1)) \
+          -DHPXFFT_DIR=$(find $GITHUB_WORKSPACE/install -name HPXFFTConfig.cmake -printf '%h' -quit)
+        cmake --build test/build -j 4
+
+    # no device on the runner: the GPU tests report "skipped", they must not fail
+    - name: Test (the GPU tests skip)
+      working-directory: test/build
+      run: |
+        . ../../spack/share/spack/setup-env.sh
+        spack env activate ../..
+        ctest --output-on-failure -L gpu --no-tests=error

@@ -1,0 +1,19 @@
+spack:
+  # CUDA CI (compile only): HPX master, pinned to the commit of the GPU benchmarks, built by spack with the recipe
+  # of the hpx_release branch of spack-packages, which carries the nvcc patches for the stdexec of HPX master.
+  # The branch replaces the builtin repository (a name from the repos mapping of Spack 1.1 overrides it).
+  repos:
+    builtin:
+      git: https://github.com/constracktor/spack-packages.git
+      branch: hpx_release
+  specs:
+  - hpx@git.e162ab710c03e5d32c34a08bb0a058196ac1cba9=master cxxstd=20 malloc=system networking=tcp max_cpu_count=256 instrumentation=none +cuda +thrust cuda_arch=80 %gcc@13
+  packages:
+    cuda:
+      buildable: false
+      externals:
+      - spec: cuda@12.8.1
+        prefix: /usr/local/cuda
+  view: true
+  concretizer:
+    unify: true
