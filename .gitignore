@@ -31,3 +31,6 @@ __pycache__/
 /spike/scaling/work_*/
 /spike/nsys/*.nsys-rep
 /spike/nsys/*.sqlite
+
+# local experiments and run scripts, not part of the repository
+/spike/

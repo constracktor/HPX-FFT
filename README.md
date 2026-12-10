@@ -80,7 +80,7 @@ Host copies: the `vector_2d` / `vector_3d` buffers are ordinary (pageable) memor
 worker thread and runs at about half the PCIe bandwidth. The distributed classes and the 3D shared loop page-lock them
 (`cudaHostRegister`) for the copies of a transform and unlock them before it returns (also on an exception; if the
 registration fails the copies stay pageable), and the distributed classes write a non-transposed result into the input
-buffer, whose pages are mapped already (`spike/pinned_copy.cu` compares pageable, registered and staged copies). The asynchronous `upload()` / `download()` of the 2D shared loop keep pageable copies.
+buffer, whose pages are mapped already. The asynchronous `upload()` / `download()` of the 2D shared loop keep pageable copies.
 
 Device-resident API of the distributed classes (2D `loop_gpu`, 3D `slab_gpu` and `pencil_gpu`): the shape-only
 `initialize(nx, ny, COMM_FLAG, PLAN_FLAG, device)` (3D: `initialize(nx, ny, nz, COMM_FLAG, PLAN_FLAG, device)`) sets up
@@ -169,9 +169,7 @@ hpx package describe that setup.
   `GPU_POW`, `DIM=2d|slab|pencil`, `REPEAT`; `--device_resident` runs the device-resident example of `DIM` with
   `--repeat=$REPEAT`, default 10).
 - cuFFTMp (2D and 3D r2c) as the distributed GPU reference: `examples/cufft/cufftmp_2d.cu` (a 3D transform with the
-  sixth argument nz; `spike/run_scaling_cufftmp.sh` runs the 2D scaling).
-- `spike/dv_exchange.cu` measures the exchange of `device_vector` rows between localities (bandwidth, content, device of
-  the received memory) for the per-peer channel and for `all_to_all`.
+  sixth argument nz).
 
 Limitations: double precision only; the scatter and agas variants have no GPU version; `all_to_all` needs at least three
 localities (per direction for the pencil), below that HPX routes it through a root; `srun --mpi=pmix` fails on anvil
@@ -179,7 +177,7 @@ with the Open MPI of the spack view (PMIx munge plugin missing; it works on the 
 parcelport, `CUDA_VISIBLE_DEVICES` per locality) as `test/gpu/run_gpu_localities.sh` does, or set `LAUNCHER=local` for
 the benchmark scripts. Every locality must see exactly one GPU (`--gpu-bind=single:1` or `CUDA_VISIBLE_DEVICES`): HPX
 allocates received device rows on the GPU that is current on its threads, and the classes copy a row that landed on
-another GPU over peer to peer, but a locality with several visible GPUs crashed in HPX's deserialization in the spike.
+another GPU over peer to peer, but a locality with several visible GPUs crashed in HPX's deserialization.
 
 ## Problem Sizes
 
