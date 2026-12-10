@@ -11,6 +11,8 @@
 void hpxfft::fft3D::shared::loop_gpu::initialize(
     vector_3d values_vec, const std::string /*PLAN_FLAG*/, const std::size_t nz, const int device)
 {
+    // a fresh map: the continuation of an earlier download may still write the old one
+    measurements_ = std::make_shared<std::map<std::string, real>>();
     ready_ = false;
     uploaded_ = false;
     transformed_ = false;
