@@ -92,8 +92,8 @@ if(HPXFFT_WITH_CUDA)
       target_compile_definitions(${target} PRIVATE HPXFFT_EXAMPLE_PENCIL)
     endif()
     if(HPXFFT_CUDA_ARCHITECTURES)
-      set_target_properties(
-        ${target} PROPERTIES CUDA_ARCHITECTURES "${HPXFFT_CUDA_ARCHITECTURES}")
+      set_target_properties(${target} PROPERTIES CUDA_ARCHITECTURES
+                                                 "${HPXFFT_CUDA_ARCHITECTURES}")
     endif()
   endforeach()
 endif()

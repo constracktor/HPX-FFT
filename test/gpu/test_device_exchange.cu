@@ -6,9 +6,9 @@
 #include "common_gpu.hpp"
 #include <chrono>
 #include <cstring>
+#include <hpx/hpx_init.hpp>
 #include <stdexcept>
 #include <string>
-#include <hpx/hpx_init.hpp>
 #include <vector>
 
 using hpxfft::util::comm_row_t;

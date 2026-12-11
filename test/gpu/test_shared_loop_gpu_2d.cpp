@@ -185,7 +185,7 @@ int entrypoint(int, char **)
     // write_plans_to_file: the plans of the mode they were made in
     {
         const std::string path = std::filesystem::temp_directory_path().string() + "/hpxfft_test_plans_"
-            + std::to_string(::getpid()) + ".txt";
+                                 + std::to_string(::getpid()) + ".txt";
         std::filesystem::remove(path);
         for (const bool fused : { true, false })
         {

@@ -24,15 +24,12 @@ namespace hpxfft::util::mailbox
 // Thrust initialize through for_each_n on the allocator's system, which the overload for row_policy turns into
 // nothing. Every other algorithm on row_policy runs on the CUDA backend like thrust::cuda::tag.
 struct row_policy : thrust::cuda_cub::execution_policy<row_policy>
-{
-};
+{ };
 
 // found by argument-dependent lookup from thrust::for_each_n; more specialized than the CUDA backend's for_each_n
 template <class Allocator, class Pointer, class Size>
-__host__ __device__ Pointer for_each_n(row_policy &,
-                                       Pointer first,
-                                       Size n,
-                                       thrust::detail::allocator_traits_detail::construct1_via_allocator<Allocator>)
+__host__ __device__ Pointer for_each_n(
+    row_policy &, Pointer first, Size n, thrust::detail::allocator_traits_detail::construct1_via_allocator<Allocator>)
 {
     return first + n;
 }
@@ -54,13 +51,12 @@ struct row_allocator : hpx::thrust::pooled_allocator<T>
     row_allocator() = default;
 
     template <class U>
-    __host__ __device__ row_allocator(const row_allocator<U> &other)
-      : hpx::thrust::pooled_allocator<T>(other)
-    {
-    }
+    __host__ __device__ row_allocator(const row_allocator<U> &other) :
+        hpx::thrust::pooled_allocator<T>(other)
+    { }
 
     // no initialization (see above)
-    __host__ __device__ void construct(T *) {}
+    __host__ __device__ void construct(T *) { }
 };
 
 using row_t = thrust::device_vector<double, row_allocator<double>>;

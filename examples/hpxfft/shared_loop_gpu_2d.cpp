@@ -51,26 +51,28 @@ int hpx_main(hpx::program_options::variables_map &vm)
     const auto total = stop_total - start_total;
     const auto init = stop_init - start_total;
     // fused: first_fftw is the whole 2D transform, second_fftw is 0
-    std::string msg = fused ? "\nLocality 0 - shared GPU (fused 2D plan)\n"
-                              "Total runtime : {1}\n"
-                              "Initialization: {2}\n"
-                              "FFT 2D runtime: {3}\n"
-                              "H2D           : {4}\n"
-                              "cuFFT 2D r2c  : {5}\n"
-                              "(unused)      : {6}\n"
-                              "D2H           : {7}\n"
-                              "Plan time     : {8}\n"
-                              "Plan flops    : {9}\n"
-                            : "\nLocality 0 - shared GPU (separate plans)\n"
-                              "Total runtime : {1}\n"
-                              "Initialization: {2}\n"
-                              "FFT 2D runtime: {3}\n"
-                              "H2D           : {4}\n"
-                              "cuFFT r2c rows: {5}\n"
-                              "cuFFT c2c cols: {6}\n"
-                              "D2H           : {7}\n"
-                              "Plan time     : {8}\n"
-                              "Plan flops    : {9}\n";
+    std::string msg =
+        fused
+            ? "\nLocality 0 - shared GPU (fused 2D plan)\n"
+              "Total runtime : {1}\n"
+              "Initialization: {2}\n"
+              "FFT 2D runtime: {3}\n"
+              "H2D           : {4}\n"
+              "cuFFT 2D r2c  : {5}\n"
+              "(unused)      : {6}\n"
+              "D2H           : {7}\n"
+              "Plan time     : {8}\n"
+              "Plan flops    : {9}\n"
+            : "\nLocality 0 - shared GPU (separate plans)\n"
+              "Total runtime : {1}\n"
+              "Initialization: {2}\n"
+              "FFT 2D runtime: {3}\n"
+              "H2D           : {4}\n"
+              "cuFFT r2c rows: {5}\n"
+              "cuFFT c2c cols: {6}\n"
+              "D2H           : {7}\n"
+              "Plan time     : {8}\n"
+              "Plan flops    : {9}\n";
     hpx::util::format_to(
         std::cout,
         msg,

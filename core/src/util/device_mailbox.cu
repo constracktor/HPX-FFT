@@ -1,13 +1,13 @@
 #include "../../include/hpxfft/util/device_mailbox.hpp"
-#include "../../include/hpxfft/util/fault_injection.hpp"
 
+#include "../../include/hpxfft/util/fault_injection.hpp"
+#include <atomic>
 #include <hpx/include/actions.hpp>
 #include <hpx/include/async.hpp>
 #include <hpx/include/components.hpp>
 #include <hpx/include/post.hpp>
 #include <hpx/include/runtime.hpp>
 #include <hpx/thrust/serialization/device_vector.hpp>
-#include <atomic>
 #include <map>
 #include <mutex>
 #include <set>
@@ -20,11 +20,13 @@ namespace
 {
 using hpxfft::util::mailbox::row_t;
 using slot_key = std::tuple<std::string, std::size_t, std::size_t>;
+
 struct slot
 {
     hpx::promise<row_t> promise;
     bool filled = false;  // a row or a failure was set
 };
+
 using slot_map = std::map<slot_key, slot>;
 // failure markers of the exchanges: (name, source site) -> message
 using failure_map = std::map<std::pair<std::string, std::size_t>, std::string>;
@@ -214,10 +216,8 @@ void hpxfft::util::mailbox::close(const std::string &name, const bool late) noex
     }
 }
 
-void hpxfft::util::mailbox::fail(const std::size_t locality,
-                                 const std::string &name,
-                                 const std::size_t source,
-                                 const std::string &what) noexcept
+void hpxfft::util::mailbox::fail(
+    const std::size_t locality, const std::string &name, const std::size_t source, const std::string &what) noexcept
 {
     try
     {

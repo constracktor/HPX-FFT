@@ -43,9 +43,9 @@ struct hpxfft::fft3D::distributed::pencil_gpu::impl
     std::size_t this_locality = 0;
     int device = 0;
     bool all_to_all = false;
-    bool ready = false;        // host API: the data of initialize is here, one fft_3d_r2c allowed
-    bool initialized = false;  // shape, plans, scratch and exchanges are set up
-    bool broken = false;       // a transform failed: initialize again
+    bool ready = false;               // host API: the data of initialize is here, one fft_3d_r2c allowed
+    bool initialized = false;         // shape, plans, scratch and exchanges are set up
+    bool broken = false;              // a transform failed: initialize again
     std::atomic<bool> busy{ false };  // a transform of this object runs
     bool transposed_out_at_initialize = false;
     // GPU resources. Order matters: the stream outlives what was enqueued on it, the buffers and plans the stream.
@@ -178,15 +178,16 @@ hpxfft::real hpxfft::fft3D::distributed::pencil_gpu::get_measurement(const std::
 }
 
 // Shape, plans, scratch (and with host_buffer the device buffer of the host API) and the two exchanges. Collective.
-void hpxfft::fft3D::distributed::pencil_gpu::impl::setup(const std::size_t x_local,
-                                                           const std::size_t y_local,
-                                                           const std::size_t c_z,
-                                                           const std::size_t r_z,
-                                                           const std::string &COMM_FLAG,
-                                                           const std::string &basename_prefix,
-                                                           const int requested_device,
-                                                           const bool host_buffer,
-                                                           const bool synchronize_after_upload)
+void hpxfft::fft3D::distributed::pencil_gpu::impl::setup(
+    const std::size_t x_local,
+    const std::size_t y_local,
+    const std::size_t c_z,
+    const std::size_t r_z,
+    const std::string &COMM_FLAG,
+    const std::string &basename_prefix,
+    const int requested_device,
+    const bool host_buffer,
+    const bool synchronize_after_upload)
 {
     impl &m = *this;
     m.this_locality = hpx::get_locality_id();
@@ -346,12 +347,13 @@ void hpxfft::fft3D::distributed::pencil_gpu::initialize(
     m.initialized = true;
 }
 
-void hpxfft::fft3D::distributed::pencil_gpu::initialize(const std::size_t nx,
-                                                        const std::size_t ny,
-                                                        const std::size_t nz,
-                                                        const std::string COMM_FLAG,
-                                                        const std::string /*PLAN_FLAG*/,
-                                                        const int device)
+void hpxfft::fft3D::distributed::pencil_gpu::initialize(
+    const std::size_t nx,
+    const std::size_t ny,
+    const std::size_t nz,
+    const std::string COMM_FLAG,
+    const std::string /*PLAN_FLAG*/,
+    const int device)
 {
     impl &m = *impl_;
     // not while a transform of this object runs (std::logic_error, on this locality only)
@@ -530,26 +532,16 @@ hpxfft::fft3D::distributed::pencil_gpu::impl::run(double2 *const buf, cudaStream
             }
             rows_written.mark();
             const auto start = m.t.now();
-            m.ex_a.exchange(1,
-                            rows,
-                            m.ex_a.stream_future(s),
-                            [&m, d_in, xl, yl, dcz, zcount](const std::size_t src, const double2 *block,
-                                                            cudaStream_t stream)
-                            {
-                                const std::size_t zs = zcount(src);
-                                gpu::copy_box3d(block,
-                                                zs * yl,
-                                                yl,
-                                                1,
-                                                d_in + m.z_offsets[src],
-                                                yl * dcz,
-                                                1,
-                                                dcz,
-                                                xl,
-                                                zs,
-                                                yl,
-                                                stream);
-                            });
+            m.ex_a.exchange(
+                1,
+                rows,
+                m.ex_a.stream_future(s),
+                [&m, d_in, xl, yl, dcz, zcount](const std::size_t src, const double2 *block, cudaStream_t stream)
+                {
+                    const std::size_t zs = zcount(src);
+                    gpu::copy_box3d(
+                        block, zs * yl, yl, 1, d_in + m.z_offsets[src], yl * dcz, 1, dcz, xl, zs, yl, stream);
+                });
             times.fourth = m.t.now() - start;
             m.set_device();
         }

@@ -135,8 +135,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
                     for (std::size_t j = 0; j < cols; ++j)
                     {
                         const reference::cplx e = transposed ? ref.at(j, yo[me] + i) : ref.at(me * rows + i, j);
-                        worst =
-                            std::max(worst, std::abs(reference::cplx(result(i, 2 * j), result(i, 2 * j + 1)) - e));
+                        worst = std::max(worst, std::abs(reference::cplx(result(i, 2 * j), result(i, 2 * j + 1)) - e));
                     }
                 }
                 return worst / scale;
@@ -182,7 +181,8 @@ int hpx_main(hpx::program_options::variables_map &vm)
                     break;
                 }
                 hpxfft::fft2D::distributed::loop_gpu::vector_2d next =
-                    !transposed && r % 2 == 1 ? std::move(out) : hpxfft::fft2D::distributed::loop_gpu::vector_2d(nxl, n_col);
+                    !transposed && r % 2 == 1 ? std::move(out)
+                                              : hpxfft::fft2D::distributed::loop_gpu::vector_2d(nxl, n_col);
                 out = hpxfft::fft2D::distributed::loop_gpu::vector_2d();
                 for (std::size_t i = 0; i < nxl; ++i)
                 {
@@ -226,9 +226,7 @@ int main(int argc, char **argv)
         "run", po::value<std::string>()->default_value("p2p"), "p2p | all_to_all")(
         "transposed", po::value<bool>()->default_value(false), "transposed output")(
         "expect_throw", po::value<bool>()->default_value(false), "initialize must be rejected")(
-        "repeat",
-        po::value<std::size_t>()->default_value(1),
-        "initialize + transform rounds on the same object")(
+        "repeat", po::value<std::size_t>()->default_value(1), "initialize + transform rounds on the same object")(
         "fail_locality",
         po::value<long>()->default_value(-1),
         "the exchange of this locality fails (test hook): the transform must throw everywhere")(

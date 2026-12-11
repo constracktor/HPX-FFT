@@ -1,8 +1,8 @@
 # GPU (cuFFT) tests: built only for an HPXFFT with the cuFFT backend. They are
 # labelled "gpu" and skip themselves when the machine has no CUDA device (ctest
 # reports them as skipped).
-foreach(name gpu_kernels gpu_util cuda_polling cufft_adapter
-             shared_loop_gpu_2d shared_loop_gpu_3d)
+foreach(name gpu_kernels gpu_util cuda_polling cufft_adapter shared_loop_gpu_2d
+             shared_loop_gpu_3d)
   add_hpxfft_test(test_${name} test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE CUDA::cudart)
   set_tests_properties(test_${name} PROPERTIES LABELS gpu SKIP_RETURN_CODE 4)
@@ -15,10 +15,12 @@ add_hpxfft_test(test_device_exchange test_device_exchange.cu)
 target_link_libraries(test_device_exchange PRIVATE CUDA::cudart)
 set_target_properties(test_device_exchange PROPERTIES CUDA_STANDARD 20)
 if(HPXFFT_CUDA_ARCHITECTURES)
-  set_target_properties(test_device_exchange
-                        PROPERTIES CUDA_ARCHITECTURES "${HPXFFT_CUDA_ARCHITECTURES}")
+  set_target_properties(
+    test_device_exchange PROPERTIES CUDA_ARCHITECTURES
+                                    "${HPXFFT_CUDA_ARCHITECTURES}")
 endif()
-set_tests_properties(test_device_exchange PROPERTIES LABELS gpu SKIP_RETURN_CODE 4)
+set_tests_properties(test_device_exchange PROPERTIES LABELS gpu
+                                                     SKIP_RETURN_CODE 4)
 
 # the distributed GPU loops on several localities (one process per locality, one
 # GPU each when the node has enough GPUs, otherwise the localities share them)
@@ -308,7 +310,8 @@ add_gpu_distributed_test(
   --run=mailbox
   --sync=1)
 
-# two objects with overlapping lifetimes: the first one is destroyed before the transform of the second one
+# two objects with overlapping lifetimes: the first one is destroyed before the
+# transform of the second one
 add_gpu_distributed_test(
   gpu_dist_2d_L2_40x37_p2p_overlap
   test_distributed_gpu_2d
@@ -333,9 +336,10 @@ foreach(tr 0 1)
     --repeat=4)
 endforeach()
 
-# the exchange of one locality fails before it sends (test hook): with the mailbox
-# exchange the failure markers stop every peer with an error (no hang until the
-# launcher's timeout); in the pencil also the other group of the failed locality
+# the exchange of one locality fails before it sends (test hook): with the
+# mailbox exchange the failure markers stop every peer with an error (no hang
+# until the launcher's timeout); in the pencil also the other group of the
+# failed locality
 foreach(case "2;1;0" "4;2;0" "4;0;1")
   list(GET case 0 l)
   list(GET case 1 failing)
@@ -382,11 +386,7 @@ add_gpu_all_devices_test(
   --run=p2p
   --sync=1)
 add_gpu_all_devices_test(
-  gpu_dist_2d_L2_40x37_mailbox_alldev
-  test_distributed_gpu_2d
-  2
-  --nx=40
-  --ny=37
+  gpu_dist_2d_L2_40x37_mailbox_alldev test_distributed_gpu_2d 2 --nx=40 --ny=37
   --run=mailbox)
 add_gpu_all_devices_test(
   gpu_dist_3d_slab_L2_12x13x10_p2p_alldev
@@ -408,12 +408,8 @@ add_gpu_all_devices_test(
   --sync=1)
 # all_to_all: rows HPX received on another device are copied over first
 add_gpu_all_devices_test(
-  gpu_dist_2d_L3_12x14_all_to_all_alldev
-  test_distributed_gpu_2d
-  3
-  --nx=12
-  --ny=14
-  --run=all_to_all)
+  gpu_dist_2d_L3_12x14_all_to_all_alldev test_distributed_gpu_2d 3 --nx=12
+  --ny=14 --run=all_to_all)
 add_gpu_all_devices_test(
   gpu_dist_3d_slab_L3_12x13x10_all_to_all_alldev
   test_distributed_gpu_3d
@@ -434,8 +430,8 @@ target_link_libraries(
 set_target_properties(test_distributed_gpu_device PROPERTIES CUDA_STANDARD 20)
 if(HPXFFT_CUDA_ARCHITECTURES)
   set_target_properties(
-    test_distributed_gpu_device
-    PROPERTIES CUDA_ARCHITECTURES "${HPXFFT_CUDA_ARCHITECTURES}")
+    test_distributed_gpu_device PROPERTIES CUDA_ARCHITECTURES
+                                           "${HPXFFT_CUDA_ARCHITECTURES}")
 endif()
 # device API against the host API (bitwise), uneven splits: 40x37 (19 y
 # frequencies), 8x14 (8)
@@ -512,11 +508,11 @@ foreach(tr 0 1)
     --transposed=${tr}
     --mode=equal)
 endforeach()
-# no device buffer of the size of the data besides the caller's: the memory
-# pool of the process (also its high-water mark during the transforms), and
-# the free memory of the device for plain allocations (not checked when
-# localities share a GPU: the free memory counts the other ones too). Large
-# enough for the free memory, checked against the host API
+# no device buffer of the size of the data besides the caller's: the memory pool
+# of the process (also its high-water mark during the transforms), and the free
+# memory of the device for plain allocations (not checked when localities share
+# a GPU: the free memory counts the other ones too). Large enough for the free
+# memory, checked against the host API
 foreach(l 1 2)
   foreach(tr 0 1)
     add_gpu_distributed_test(
@@ -632,8 +628,9 @@ add_gpu_distributed_test(
   --ny=37
   --run=mailbox
   --mode=concurrent)
-# one locality fails after its exchanges finished (test hook): its peers complete
-# the transform and end the next one with its error instead of waiting for it
+# one locality fails after its exchanges finished (test hook): its peers
+# complete the transform and end the next one with its error instead of waiting
+# for it
 foreach(case "2;1" "4;2")
   list(GET case 0 l)
   list(GET case 1 failing)
@@ -674,11 +671,12 @@ target_link_libraries(
   test_distributed_gpu_device_3d
   PRIVATE HPXFFT::hpxfft CUDA::cudart
   PUBLIC HPX::hpx)
-set_target_properties(test_distributed_gpu_device_3d PROPERTIES CUDA_STANDARD 20)
+set_target_properties(test_distributed_gpu_device_3d PROPERTIES CUDA_STANDARD
+                                                                20)
 if(HPXFFT_CUDA_ARCHITECTURES)
   set_target_properties(
-    test_distributed_gpu_device_3d
-    PROPERTIES CUDA_ARCHITECTURES "${HPXFFT_CUDA_ARCHITECTURES}")
+    test_distributed_gpu_device_3d PROPERTIES CUDA_ARCHITECTURES
+                                              "${HPXFFT_CUDA_ARCHITECTURES}")
 endif()
 # test name, localities, then the arguments of the program
 function(add_gpu_device_3d_test name localities)
@@ -695,46 +693,110 @@ foreach(l 1 2 4)
       list(GET dims 1 ny)
       list(GET dims 2 nz)
       add_gpu_device_3d_test(
-        gpu_dev_3d_slab_L${l}_${nx}x${ny}x${nz}_mailbox_t${tr}_equal ${l}
-        --dim=slab --nx=${nx} --ny=${ny} --nz=${nz} --run=mailbox
-        --transposed=${tr} --mode=equal)
+        gpu_dev_3d_slab_L${l}_${nx}x${ny}x${nz}_mailbox_t${tr}_equal
+        ${l}
+        --dim=slab
+        --nx=${nx}
+        --ny=${ny}
+        --nz=${nz}
+        --run=mailbox
+        --transposed=${tr}
+        --mode=equal)
     endforeach()
     add_gpu_device_3d_test(
-      gpu_dev_3d_slab_L${l}_12x13x10_p2p_t${tr}_equal ${l} --dim=slab --nx=12
-      --ny=13 --nz=10 --run=p2p --transposed=${tr} --mode=equal)
+      gpu_dev_3d_slab_L${l}_12x13x10_p2p_t${tr}_equal
+      ${l}
+      --dim=slab
+      --nx=12
+      --ny=13
+      --nz=10
+      --run=p2p
+      --transposed=${tr}
+      --mode=equal)
     add_gpu_device_3d_test(
-      gpu_dev_3d_slab_L${l}_12x13x10_mailbox_t${tr}_stream ${l} --dim=slab
-      --nx=12 --ny=13 --nz=10 --run=mailbox --transposed=${tr} --mode=stream)
+      gpu_dev_3d_slab_L${l}_12x13x10_mailbox_t${tr}_stream
+      ${l}
+      --dim=slab
+      --nx=12
+      --ny=13
+      --nz=10
+      --run=mailbox
+      --transposed=${tr}
+      --mode=stream)
   endforeach()
 endforeach()
 # pencil on 1, 4, 9 localities (q = 1, 2, 3): uneven z blocks (nz / 2 + 1 = 7)
 foreach(l 1 4 9)
   foreach(tr 0 1)
     add_gpu_device_3d_test(
-      gpu_dev_3d_pencil_L${l}_12x12x13_mailbox_t${tr}_equal ${l} --dim=pencil
-      --nx=12 --ny=12 --nz=13 --run=mailbox --transposed=${tr} --mode=equal)
+      gpu_dev_3d_pencil_L${l}_12x12x13_mailbox_t${tr}_equal
+      ${l}
+      --dim=pencil
+      --nx=12
+      --ny=12
+      --nz=13
+      --run=mailbox
+      --transposed=${tr}
+      --mode=equal)
     add_gpu_device_3d_test(
-      gpu_dev_3d_pencil_L${l}_12x12x13_mailbox_t${tr}_stream ${l} --dim=pencil
-      --nx=12 --ny=12 --nz=13 --run=mailbox --transposed=${tr} --mode=stream)
+      gpu_dev_3d_pencil_L${l}_12x12x13_mailbox_t${tr}_stream
+      ${l}
+      --dim=pencil
+      --nx=12
+      --ny=12
+      --nz=13
+      --run=mailbox
+      --transposed=${tr}
+      --mode=stream)
   endforeach()
 endforeach()
 foreach(tr 0 1)
   add_gpu_device_3d_test(
-    gpu_dev_3d_pencil_L4_12x12x13_p2p_t${tr}_equal 4 --dim=pencil --nx=12
-    --ny=12 --nz=13 --run=p2p --transposed=${tr} --mode=equal)
+    gpu_dev_3d_pencil_L4_12x12x13_p2p_t${tr}_equal
+    4
+    --dim=pencil
+    --nx=12
+    --ny=12
+    --nz=13
+    --run=p2p
+    --transposed=${tr}
+    --mode=equal)
   # all_to_all: slab from three localities, pencil from q = 3
   add_gpu_device_3d_test(
-    gpu_dev_3d_slab_L3_12x13x10_all_to_all_t${tr}_equal 3 --dim=slab --nx=12
-    --ny=13 --nz=10 --run=all_to_all --transposed=${tr} --mode=equal)
+    gpu_dev_3d_slab_L3_12x13x10_all_to_all_t${tr}_equal
+    3
+    --dim=slab
+    --nx=12
+    --ny=13
+    --nz=10
+    --run=all_to_all
+    --transposed=${tr}
+    --mode=equal)
   add_gpu_device_3d_test(
-    gpu_dev_3d_pencil_L9_12x12x13_all_to_all_t${tr}_equal 9 --dim=pencil
-    --nx=12 --ny=12 --nz=13 --run=all_to_all --transposed=${tr} --mode=equal)
+    gpu_dev_3d_pencil_L9_12x12x13_all_to_all_t${tr}_equal
+    9
+    --dim=pencil
+    --nx=12
+    --ny=12
+    --nz=13
+    --run=all_to_all
+    --transposed=${tr}
+    --mode=equal)
 endforeach()
 # repeated transforms on one object (exchange epochs, the transposed setting
 # alternating) in every exchange mode
-foreach(case "slab;2;mailbox" "slab;4;mailbox" "slab;2;p2p" "slab;4;p2p"
-             "slab;3;all_to_all" "slab;4;all_to_all" "pencil;4;mailbox"
-             "pencil;4;p2p" "pencil;9;mailbox" "pencil;9;all_to_all")
+foreach(
+  case
+  "slab;2;mailbox"
+  "slab;4;mailbox"
+  "slab;2;p2p"
+  "slab;4;p2p"
+  "slab;3;all_to_all"
+  "slab;4;all_to_all"
+  "pencil;4;mailbox"
+  "pencil;4;p2p"
+  "pencil;9;mailbox"
+  "pencil;9;all_to_all")
   list(GET case 0 dim)
   list(GET case 1 l)
   list(GET case 2 run)
@@ -747,8 +809,13 @@ foreach(case "slab;2;mailbox" "slab;4;mailbox" "slab;2;p2p" "slab;4;p2p"
   endif()
   foreach(tr 0 1)
     add_gpu_device_3d_test(
-      gpu_dev_3d_${dim}_L${l}_${size_name}_${run}_t${tr}_reuse ${l}
-      --dim=${dim} ${size} --run=${run} --transposed=${tr} --mode=reuse)
+      gpu_dev_3d_${dim}_L${l}_${size_name}_${run}_t${tr}_reuse
+      ${l}
+      --dim=${dim}
+      ${size}
+      --run=${run}
+      --transposed=${tr}
+      --mode=reuse)
   endforeach()
 endforeach()
 # no device buffer of the size of the data besides the caller's (see the 2D
@@ -756,28 +823,47 @@ endforeach()
 foreach(tr 0 1)
   foreach(l 1 2)
     add_gpu_device_3d_test(
-      gpu_dev_3d_slab_L${l}_128x128x128_mailbox_t${tr}_inplace ${l} --dim=slab
-      --nx=128 --ny=128 --nz=128 --run=mailbox --transposed=${tr}
+      gpu_dev_3d_slab_L${l}_128x128x128_mailbox_t${tr}_inplace
+      ${l}
+      --dim=slab
+      --nx=128
+      --ny=128
+      --nz=128
+      --run=mailbox
+      --transposed=${tr}
       --mode=inplace)
   endforeach()
   add_gpu_device_3d_test(
-    gpu_dev_3d_pencil_L1_128x128x128_mailbox_t${tr}_inplace 1 --dim=pencil
-    --nx=128 --ny=128 --nz=128 --run=mailbox --transposed=${tr} --mode=inplace)
+    gpu_dev_3d_pencil_L1_128x128x128_mailbox_t${tr}_inplace
+    1
+    --dim=pencil
+    --nx=128
+    --ny=128
+    --nz=128
+    --run=mailbox
+    --transposed=${tr}
+    --mode=inplace)
 endforeach()
 # nullptr stream: the internal stream, not the legacy default stream (one
 # locality only, see the 2D case: the TCP parcelport stages device rows with
 # thrust::copy on the legacy default stream)
 foreach(dim slab pencil)
   add_gpu_device_3d_test(
-    gpu_dev_3d_${dim}_L1_12x12x13_mailbox_null_stream 1 --dim=${dim} --nx=12
-    --ny=12 --nz=13 --run=mailbox --transposed=1 --mode=null_stream)
+    gpu_dev_3d_${dim}_L1_12x12x13_mailbox_null_stream
+    1
+    --dim=${dim}
+    --nx=12
+    --ny=12
+    --nz=13
+    --run=mailbox
+    --transposed=1
+    --mode=null_stream)
 endforeach()
 # rejected buffers (std::invalid_argument with --expect_what in its message on
 # every locality; mailbox: the object works again after a new initialize, p2p:
 # it stays usable, see the 2D cases): too small for the transposed block (larger
 # than the input on the first localities with these sizes), managed memory,
-# memory of another GPU (needs two visible GPUs, skipped with
-# one)
+# memory of another GPU (needs two visible GPUs, skipped with one)
 foreach(case "slab;2;12x13x10;--nx=12;--ny=13;--nz=10"
              "pencil;4;12x12x13;--nx=12;--ny=12;--nz=13")
   list(GET case 0 dim)
@@ -785,14 +871,30 @@ foreach(case "slab;2;12x13x10;--nx=12;--ny=13;--nz=10"
   list(GET case 2 size_name)
   list(SUBLIST case 3 3 size)
   add_gpu_device_3d_test(
-    gpu_dev_3d_${dim}_L${l}_${size_name}_reject_capacity ${l} --dim=${dim}
-    ${size} --run=mailbox --transposed=1 --mode=capacity --expect_what=capacity)
+    gpu_dev_3d_${dim}_L${l}_${size_name}_reject_capacity
+    ${l}
+    --dim=${dim}
+    ${size}
+    --run=mailbox
+    --transposed=1
+    --mode=capacity
+    --expect_what=capacity)
   add_gpu_device_3d_test(
-    gpu_dev_3d_${dim}_L${l}_${size_name}_reject_managed ${l} --dim=${dim}
-    ${size} --run=mailbox --mode=managed --expect_what=managed)
+    gpu_dev_3d_${dim}_L${l}_${size_name}_reject_managed
+    ${l}
+    --dim=${dim}
+    ${size}
+    --run=mailbox
+    --mode=managed
+    --expect_what=managed)
   add_gpu_device_3d_test(
-    gpu_dev_3d_${dim}_L${l}_${size_name}_reject_wrong_device ${l} --dim=${dim}
-    ${size} --run=mailbox --mode=wrong_device --expect_what=device)
+    gpu_dev_3d_${dim}_L${l}_${size_name}_reject_wrong_device
+    ${l}
+    --dim=${dim}
+    ${size}
+    --run=mailbox
+    --mode=wrong_device
+    --expect_what=device)
   set_property(TEST gpu_dev_3d_${dim}_L${l}_${size_name}_reject_wrong_device
                PROPERTY ENVIRONMENT HPXFFT_TEST_ALL_GPUS=1)
 endforeach()
@@ -800,15 +902,37 @@ foreach(case "misaligned;aligned" "per_thread_stream;cudaStreamPerThread")
   list(GET case 0 mode)
   list(GET case 1 expect)
   add_gpu_device_3d_test(
-    gpu_dev_3d_slab_L2_12x13x10_reject_${mode} 2 --dim=slab --nx=12 --ny=13
-    --nz=10 --run=mailbox --mode=${mode} --expect_what=${expect})
+    gpu_dev_3d_slab_L2_12x13x10_reject_${mode}
+    2
+    --dim=slab
+    --nx=12
+    --ny=13
+    --nz=10
+    --run=mailbox
+    --mode=${mode}
+    --expect_what=${expect})
   add_gpu_device_3d_test(
-    gpu_dev_3d_pencil_L4_12x12x13_p2p_reject_${mode} 4 --dim=pencil --nx=12
-    --ny=12 --nz=13 --run=p2p --mode=${mode} --expect_what=${expect})
+    gpu_dev_3d_pencil_L4_12x12x13_p2p_reject_${mode}
+    4
+    --dim=pencil
+    --nx=12
+    --ny=12
+    --nz=13
+    --run=p2p
+    --mode=${mode}
+    --expect_what=${expect})
 endforeach()
 add_gpu_device_3d_test(
-  gpu_dev_3d_slab_L2_12x13x10_p2p_reject_capacity 2 --dim=slab --nx=12 --ny=13
-  --nz=10 --run=p2p --transposed=1 --mode=capacity --expect_what=capacity)
+  gpu_dev_3d_slab_L2_12x13x10_p2p_reject_capacity
+  2
+  --dim=slab
+  --nx=12
+  --ny=13
+  --nz=10
+  --run=p2p
+  --transposed=1
+  --mode=capacity
+  --expect_what=capacity)
 # only one locality rejects its buffer: its peers (in the pencil also the
 # localities outside its groups) end their transform with its error
 foreach(case "slab;4;1" "pencil;4;1" "pencil;9;4")
@@ -823,18 +947,44 @@ foreach(case "slab;4;1" "pencil;4;1" "pencil;9;4")
     set(size_name 12x12x13)
   endif()
   add_gpu_device_3d_test(
-    gpu_dev_3d_${dim}_L${l}_${size_name}_mailbox_reject_one${failing} ${l}
-    --dim=${dim} ${size} --run=mailbox --mode=reject_one
-    --fail_locality=${failing} --expect_what=capacity)
+    gpu_dev_3d_${dim}_L${l}_${size_name}_mailbox_reject_one${failing}
+    ${l}
+    --dim=${dim}
+    ${size}
+    --run=mailbox
+    --mode=reject_one
+    --fail_locality=${failing}
+    --expect_what=capacity)
 endforeach()
 add_gpu_device_3d_test(
-  gpu_dev_3d_pencil_L4_12x12x13_mailbox_fail_after1 4 --dim=pencil --nx=12
-  --ny=12 --nz=13 --run=mailbox --mode=fail_after --fail_locality=1)
+  gpu_dev_3d_pencil_L4_12x12x13_mailbox_fail_after1
+  4
+  --dim=pencil
+  --nx=12
+  --ny=12
+  --nz=13
+  --run=mailbox
+  --mode=fail_after
+  --fail_locality=1)
 # a locality without a block: slab with 3 y rows on 4 localities, pencil with nz
 # / 2 + 1 = 2 z frequencies on q = 3: rejected by the shape-only initialize
 add_gpu_device_3d_test(
-  gpu_dev_3d_slab_L4_8x3x10_reject_shape 4 --dim=slab --nx=8 --ny=3 --nz=10
-  --run=mailbox --mode=reject_shape --expect_what=smaller)
+  gpu_dev_3d_slab_L4_8x3x10_reject_shape
+  4
+  --dim=slab
+  --nx=8
+  --ny=3
+  --nz=10
+  --run=mailbox
+  --mode=reject_shape
+  --expect_what=smaller)
 add_gpu_device_3d_test(
-  gpu_dev_3d_pencil_L9_12x12x2_reject_shape 9 --dim=pencil --nx=12 --ny=12
-  --nz=2 --run=mailbox --mode=reject_shape --expect_what=smaller)
+  gpu_dev_3d_pencil_L9_12x12x2_reject_shape
+  9
+  --dim=pencil
+  --nx=12
+  --ny=12
+  --nz=2
+  --run=mailbox
+  --mode=reject_shape
+  --expect_what=smaller)

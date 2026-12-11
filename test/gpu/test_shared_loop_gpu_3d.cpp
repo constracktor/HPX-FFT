@@ -127,7 +127,7 @@ int entrypoint(int, char **)
     // write_plans_to_file describes the plans that were made, not the mode set after the transform
     {
         const std::string path = std::filesystem::temp_directory_path().string() + "/hpxfft_test_plans_3d_"
-            + std::to_string(::getpid()) + ".txt";
+                                 + std::to_string(::getpid()) + ".txt";
         std::filesystem::remove(path);
         loop_gpu fft;
         fft.initialize(vector_3d(2, 3, 6, 1.0), "estimate", 4);

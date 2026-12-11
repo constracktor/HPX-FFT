@@ -30,9 +30,9 @@ struct loop_gpu
     loop_gpu() = default;
 
     // true (default): one fused cuFFT 2D plan (the speed of cufftPlan2d; first_fftw is the whole transform, second_fftw
-    // is 0); false: separate batched plans of the rows and of the columns. Call it before initialize: the plans are made
-    // there. Changing it between initialize and the end of the transform (download) throws std::logic_error; a change
-    // after the transform applies from the next initialize on.
+    // is 0); false: separate batched plans of the rows and of the columns. Call it before initialize: the plans are
+    // made there. Changing it between initialize and the end of the transform (download) throws std::logic_error; a
+    // change after the transform applies from the next initialize on.
     void set_fused_plan(bool fused)
     {
         if (fused != fused_ && (ready_ || uploaded_ || transformed_))

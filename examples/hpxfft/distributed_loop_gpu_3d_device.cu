@@ -94,9 +94,9 @@ int hpx_main(hpx::program_options::variables_map &vm)
     cudaStream_t stream;
     check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking), "cudaStreamCreate");
     hpx::distributed::barrier barrier(std::string("hpxfft_example_3d_device_barrier_") + kName);
-    // every iteration is printed by locality 0 as "iteration;<i>;<total>;<h2d>;<d2h>;<sync>;<fft>" (seconds, the layout of the host
-    // examples with h2d = d2h = 0): sync is the barrier before the transform, fft the call of fft_3d_r2c_device until
-    // its future is ready, total = sync + fft
+    // every iteration is printed by locality 0 as "iteration;<i>;<total>;<h2d>;<d2h>;<sync>;<fft>" (seconds, the layout
+    // of the host examples with h2d = d2h = 0): sync is the barrier before the transform, fft the call of
+    // fft_3d_r2c_device until its future is ready, total = sync + fft
     double total = 0.0, fft = 0.0;
     for (std::size_t iteration = 0; iteration < repeat; ++iteration)
     {
@@ -134,9 +134,8 @@ int hpx_main(hpx::program_options::variables_map &vm)
     check(cudaFree(data), "cudaFree");
 
     std::cout << "\nLocality " << me << " - distributed 3D " << kName << " GPU, device resident - " << run_flag
-              << "\nTotal runtime : " << total << "\nInitialization: " << init << "\nfft: " << fft
-              << "\nplan: " << fft_computer.get_measurement("plan") << "\nbuffer_doubles: " << layout.buffer_doubles
-              << std::endl;
+              << "\nTotal runtime : " << total << "\nInitialization: " << init << "\nfft: " << fft << "\nplan: "
+              << fft_computer.get_measurement("plan") << "\nbuffer_doubles: " << layout.buffer_doubles << std::endl;
 
     if (me == 0)
     {
@@ -167,7 +166,8 @@ int main(int argc, char *argv[])
         "run",
         value<std::string>()->default_value("mailbox"),
         "Exchange of the GPUs: mailbox (default), p2p or all_to_all (slab: >= 3 localities, pencil: >= 3 per "
-        "direction)")("device", value<int>()->default_value(-1), "CUDA device (default: SLURM_LOCALID modulo the devices)")(
+        "direction)")(
+        "device", value<int>()->default_value(-1), "CUDA device (default: SLURM_LOCALID modulo the devices)")(
         "transport_label",
         value<std::string>()->default_value("unknown"),
         "Name of the transport recorded in the runtime file (column transport; the program does not choose it)")(

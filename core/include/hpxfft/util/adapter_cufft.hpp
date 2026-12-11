@@ -23,9 +23,9 @@ inline int plan_int(const std::size_t value, const char *what)
 {
     if (value > static_cast<std::size_t>(std::numeric_limits<int>::max()))
     {
-        throw std::invalid_argument(std::string(what)
-                                    + ": a length, batch size or stride of a cuFFT plan exceeds INT_MAX ("
-                                    + std::to_string(value) + ")");
+        throw std::invalid_argument(
+            std::string(what) + ": a length, batch size or stride of a cuFFT plan exceeds INT_MAX ("
+            + std::to_string(value) + ")");
     }
     return static_cast<int>(value);
 }

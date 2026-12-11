@@ -161,6 +161,7 @@ hpx::future<hpxfft::fft2D::shared::loop_gpu::vector_2d> hpxfft::fft2D::shared::l
     device_values_.to_host(host_values_, stream_.get());
     ev_d2h_.record(stream_.get());
     auto ready = hpx::cuda::experimental::detail::get_future_with_event(stream_.get(), device_);
+
     // the continuation owns what it needs (not `this`): the result buffer the copy writes, the events of the timings,
     // the map they go to and a reference of the event polling. The object may be destroyed before it runs; its stream
     // then finishes the copy first (the stream synchronizes on destruction). The next initialize creates new events.
@@ -171,14 +172,16 @@ hpx::future<hpxfft::fft2D::shared::loop_gpu::vector_2d> hpxfft::fft2D::shared::l
         std::shared_ptr<std::map<std::string, real>> measurements;
         hpxfft::util::cuda_polling polling;
     };
-    auto state = std::make_shared<pending>(pending{ std::move(host_values_),
-                                                    std::move(ev_start_),
-                                                    std::move(ev_h2d_),
-                                                    std::move(ev_first_),
-                                                    std::move(ev_second_),
-                                                    std::move(ev_d2h_),
-                                                    measurements_,
-                                                    hpxfft::util::cuda_polling::acquire() });
+
+    auto state = std::make_shared<pending>(pending{
+        std::move(host_values_),
+        std::move(ev_start_),
+        std::move(ev_h2d_),
+        std::move(ev_first_),
+        std::move(ev_second_),
+        std::move(ev_d2h_),
+        measurements_,
+        hpxfft::util::cuda_polling::acquire() });
     return ready.then(
         [state](hpx::future<void> &&f)
         {

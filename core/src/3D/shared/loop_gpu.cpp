@@ -185,6 +185,7 @@ hpx::future<hpxfft::fft3D::shared::loop_gpu::vector_3d> hpxfft::fft3D::shared::l
         host_values_.data(), d_values_.data(), host_values_.size() * sizeof(real), cudaMemcpyDeviceToHost, s));
     ev_d2h_.record(s);
     auto ready = hpx::cuda::experimental::detail::get_future_with_event(s, device_);
+
     // the continuation owns what it needs (not `this`): the result buffer the copy writes, the events of the timings,
     // the map they go to and a reference of the event polling. The object may be destroyed before it runs; its stream
     // then finishes the copy first (the stream synchronizes on destruction). The next initialize creates new events.
@@ -195,15 +196,17 @@ hpx::future<hpxfft::fft3D::shared::loop_gpu::vector_3d> hpxfft::fft3D::shared::l
         std::shared_ptr<std::map<std::string, real>> measurements;
         hpxfft::util::cuda_polling polling;
     };
-    auto state = std::make_shared<pending>(pending{ std::move(host_values_),
-                                                    std::move(ev_start_),
-                                                    std::move(ev_h2d_),
-                                                    std::move(ev_z_),
-                                                    std::move(ev_y_),
-                                                    std::move(ev_x_),
-                                                    std::move(ev_d2h_),
-                                                    measurements_,
-                                                    hpxfft::util::cuda_polling::acquire() });
+
+    auto state = std::make_shared<pending>(pending{
+        std::move(host_values_),
+        std::move(ev_start_),
+        std::move(ev_h2d_),
+        std::move(ev_z_),
+        std::move(ev_y_),
+        std::move(ev_x_),
+        std::move(ev_d2h_),
+        measurements_,
+        hpxfft::util::cuda_polling::acquire() });
     return ready.then(
         [state](hpx::future<void> &&f)
         {
@@ -227,7 +230,8 @@ hpxfft::fft3D::shared::loop_gpu::vector_3d hpxfft::fft3D::shared::loop_gpu::fft_
     ready_ = true;
     // page-locked for the two copies (see host_registration.hpp), until the stream is done with it; the asynchronous
     // upload() / download() keep pageable copies
-    const hpxfft::util::host_registration pinned(host_values_.data(), host_values_.size() * sizeof(real), stream_.get());
+    const hpxfft::util::host_registration pinned(
+        host_values_.data(), host_values_.size() * sizeof(real), stream_.get());
     upload();
     fft_3d_r2c_device();
     return download().get();

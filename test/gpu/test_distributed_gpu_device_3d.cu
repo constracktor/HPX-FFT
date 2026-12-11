@@ -75,11 +75,10 @@ __global__ void add_kernel(double *data, std::size_t n, double value)
 __global__ void spin_kernel(volatile int *flag, double seconds)
 {
     const long long start = clock64();
-    int rate_khz = 1410000;  // A100 boost clock (a bound only)
+    int rate_khz = 1'410'000;  // A100 boost clock (a bound only)
     const long long limit = static_cast<long long>(seconds * rate_khz * 1000.0);
     while (*flag == 0 && clock64() - start < limit)
-    {
-    }
+    { }
 }
 
 unsigned blocks_of(std::size_t n) { return static_cast<unsigned>((n + 255) / 256); }
@@ -181,12 +180,8 @@ double max_error(const hpxfft::util::local_layout &l,
 
 // the layout the class must report, from the decomposition (and its getters of the transposed blocks)
 template <typename F>
-void check_layout(const F &f,
-                  const hpxfft::util::local_layout &l,
-                  std::size_t nx,
-                  std::size_t ny,
-                  std::size_t nz,
-                  bool transposed)
+void check_layout(
+    const F &f, const hpxfft::util::local_layout &l, std::size_t nx, std::size_t ny, std::size_t nz, bool transposed)
 {
     const std::size_t me = hpx::get_locality_id(), nl = hpx::get_num_localities(hpx::launch::sync);
     const std::size_t dcz = nz / 2 + 1;
@@ -260,8 +255,8 @@ void check_layout(const F &f,
     }
     if (l.in_rows != e.in_rows || l.in_row_len != e.in_row_len || l.in_n0 != e.in_n0 || l.in_n1 != e.in_n1
         || l.in_offset != e.in_offset || l.in_offset1 != e.in_offset1 || l.out_n0 != e.out_n0 || l.out_n1 != e.out_n1
-        || l.out_n2 != e.out_n2 || l.out_offset != e.out_offset || l.out_offset1 != e.out_offset1
-        || l.out_offset2 != 0 || l.transposed != e.transposed || l.buffer_doubles != e.buffer_doubles)
+        || l.out_n2 != e.out_n2 || l.out_offset != e.out_offset || l.out_offset1 != e.out_offset1 || l.out_offset2 != 0
+        || l.transposed != e.transposed || l.buffer_doubles != e.buffer_doubles)
     {
         throw std::runtime_error("wrong layout");
     }
@@ -419,8 +414,8 @@ std::string run_case(hpx::program_options::variables_map &vm, bool &ok)
         // cudaMallocAsync from the default pool. The shape-only initialize allocates the scratch buffer and the work
         // area of the plans there (sizes from layout() and the plans) and nothing else of note (plain allocations,
         // from the free memory of the device: only if no other locality shares the GPU); the host initialize also a
-        // data buffer. A transform allocates nothing in the pool, not even for a while (the high-water mark), and repeated
-        // transforms nothing else (the rows come from the pool of HPX).
+        // data buffer. A transform allocates nothing in the pool, not even for a while (the high-water mark), and
+        // repeated transforms nothing else (the rows come from the pool of HPX).
         const device_memory::state after_init = device_memory::now();
         const long long pool_init = static_cast<long long>(after_init.used - before_init.used);
         const long long plain_init = device_memory::plain_growth(before_init, after_init);
@@ -488,14 +483,12 @@ std::string run_case(hpx::program_options::variables_map &vm, bool &ok)
         const long long growth = device_memory::plain_growth(after_first, after_second);
         what = std::string(same ? "bitwise equal to the host API" : "differs from the host API")
                + " field=" + std::to_string(field) + " scratch=" + std::to_string(scratch)
-               + " work=" + std::to_string(work)
-               + " pool_init=" + std::to_string(pool_init) + " host_init=" + std::to_string(host_init)
-               + " plain_init=" + std::to_string(plain_init) + " peak=" + std::to_string(peak)
-               + " pool=" + std::to_string(after_first.used) + "/" + std::to_string(after_second.used)
-               + " growth=" + std::to_string(growth);
+               + " work=" + std::to_string(work) + " pool_init=" + std::to_string(pool_init)
+               + " host_init=" + std::to_string(host_init) + " plain_init=" + std::to_string(plain_init)
+               + " peak=" + std::to_string(peak) + " pool=" + std::to_string(after_first.used) + "/"
+               + std::to_string(after_second.used) + " growth=" + std::to_string(growth);
         ok = same && pool_init >= scratch + work && pool_init < scratch + work + (1 << 20)
-             && host_init >= pool_init + field
-             && peak < field / 2 && after_second.used == after_first.used;
+             && host_init >= pool_init + field && peak < field / 2 && after_second.used == after_first.used;
         if (gpu_shared)
         {
             // the free memory of the device counts the allocations of the other locality too
@@ -738,17 +731,20 @@ int hpx_main(hpx::program_options::variables_map &vm)
         ok = false;
         what = std::string("exception: ") + e.what();
     }
-    std::printf("%s locality %zu gpu3d_device %s %zux%zux%zu run=%s transposed=%d mode=%s %s\n",
-                skipped ? "SKIP" : ok ? "PASS" : "FAIL",
-                me,
-                dim.c_str(),
-                vm["nx"].as<std::size_t>(),
-                vm["ny"].as<std::size_t>(),
-                vm["nz"].as<std::size_t>(),
-                vm["run"].as<std::string>().c_str(),
-                int(vm["transposed"].as<bool>()),
-                vm["mode"].as<std::string>().c_str(),
-                what.c_str());
+    std::printf(
+        "%s locality %zu gpu3d_device %s %zux%zux%zu run=%s transposed=%d mode=%s %s\n",
+        skipped ? "SKIP"
+        : ok    ? "PASS"
+                : "FAIL",
+        me,
+        dim.c_str(),
+        vm["nx"].as<std::size_t>(),
+        vm["ny"].as<std::size_t>(),
+        vm["nz"].as<std::size_t>(),
+        vm["run"].as<std::string>().c_str(),
+        int(vm["transposed"].as<bool>()),
+        vm["mode"].as<std::string>().c_str(),
+        what.c_str());
     std::fflush(stdout);
     return hpx::finalize();
 }
@@ -759,8 +755,7 @@ int main(int argc, char **argv)
     namespace po = hpx::program_options;
     po::options_description desc("test_distributed_gpu_device_3d");
     desc.add_options()("dim", po::value<std::string>()->default_value("slab"), "slab | pencil")(
-        "nx", po::value<std::size_t>()->default_value(12), "x")(
-        "ny", po::value<std::size_t>()->default_value(13), "y")(
+        "nx", po::value<std::size_t>()->default_value(12), "x")("ny", po::value<std::size_t>()->default_value(13), "y")(
         "nz", po::value<std::size_t>()->default_value(10), "z (real values per row)")(
         "run", po::value<std::string>()->default_value("mailbox"), "mailbox | p2p | all_to_all")(
         "transposed", po::value<bool>()->default_value(false), "transposed output")(

@@ -222,13 +222,14 @@ TEST_CASE("cufft r2c_nd of rank 1, 2 and 3 equals the naive DFT", "[gpu][adapter
     HPXFFT_CUDA_CHECK(cudaStreamCreate(&stream));
     {
         // even and odd innermost dimensions
-        const std::vector<std::vector<int>> shapes = { { 10 }, { 9 },       { 6, 10 },  { 5, 9 },
+        const std::vector<std::vector<int>> shapes = { { 10 },    { 9 },        { 6, 10 },   { 5, 9 },
                                                        { 7, 15 }, { 4, 6, 10 }, { 3, 5, 7 }, { 2, 3, 9 } };
         for (const auto &dims : shapes)
         {
             for (const bool in_place : { true, false })
             {
-                INFO("rank " << dims.size() << " innermost " << dims.back() << (in_place ? " in place" : " out of place"));
+                INFO("rank " << dims.size() << " innermost " << dims.back()
+                             << (in_place ? " in place" : " out of place"));
                 CHECK(r2c_nd_error(static_cast<int>(dims.size()), dims.data(), in_place, stream) < 1e-12);
             }
         }
@@ -292,7 +293,8 @@ TEST_CASE("cufft r2c_many with input and output strides > 1 equals the naive DFT
         {
             for (int c = cols; c < ocols; ++c)
             {
-                padding = std::max(padding, std::abs(result[2 * (j * ocols + c)]) + std::abs(result[2 * (j * ocols + c) + 1]));
+                padding = std::max(padding,
+                                   std::abs(result[2 * (j * ocols + c)]) + std::abs(result[2 * (j * ocols + c) + 1]));
             }
         }
         INFO("n " << n);
@@ -329,10 +331,12 @@ TEST_CASE("cufft plans re-bound with set_stream execute on the new stream, also 
         }
         hpxfft::util::device_buffer<double> in_place(host.size(), other), in(host.size(), other),
             out(host.size(), other);
-        HPXFFT_CUDA_CHECK(cudaMemcpyAsync(in_place.data(), host.data(), in_place.bytes(), cudaMemcpyHostToDevice, other));
+        HPXFFT_CUDA_CHECK(
+            cudaMemcpyAsync(in_place.data(), host.data(), in_place.bytes(), cudaMemcpyHostToDevice, other));
         HPXFFT_CUDA_CHECK(cudaMemcpyAsync(in.data(), host.data(), in.bytes(), cudaMemcpyHostToDevice, other));
         // once before the streams are held: loads the kernels (out of place, `in` stays as it is)
-        plan.execute(reinterpret_cast<cufftDoubleComplex *>(in.data()), reinterpret_cast<cufftDoubleComplex *>(out.data()));
+        plan.execute(reinterpret_cast<cufftDoubleComplex *>(in.data()),
+                     reinterpret_cast<cufftDoubleComplex *>(out.data()));
         HPXFFT_CUDA_CHECK(cudaDeviceSynchronize());
         HPXFFT_CUDA_CHECK(cudaMemsetAsync(out.data(), 0, out.bytes(), other));
         HPXFFT_CUDA_CHECK(cudaStreamSynchronize(other));
@@ -345,7 +349,7 @@ TEST_CASE("cufft plans re-bound with set_stream execute on the new stream, also 
             planned_on,
             [](void *flag)
             {
-                for (int i = 0; i < 30000 && !static_cast<std::atomic<bool> *>(flag)->load(); ++i)
+                for (int i = 0; i < 30'000 && !static_cast<std::atomic<bool> *>(flag)->load(); ++i)
                 {
                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 }
@@ -353,7 +357,8 @@ TEST_CASE("cufft plans re-bound with set_stream execute on the new stream, also 
             &release));
         auto *z = reinterpret_cast<cufftDoubleComplex *>(in_place.data());
         plan.execute(z, z);
-        plan.execute(reinterpret_cast<cufftDoubleComplex *>(in.data()), reinterpret_cast<cufftDoubleComplex *>(out.data()));
+        plan.execute(reinterpret_cast<cufftDoubleComplex *>(in.data()),
+                     reinterpret_cast<cufftDoubleComplex *>(out.data()));
         cudaEvent_t queued;
         HPXFFT_CUDA_CHECK(cudaEventCreateWithFlags(&queued, cudaEventDisableTiming));
         HPXFFT_CUDA_CHECK(cudaEventRecord(queued, other));
@@ -373,7 +378,8 @@ TEST_CASE("cufft plans re-bound with set_stream execute on the new stream, also 
         release.store(true);
         HPXFFT_CUDA_CHECK(cudaStreamSynchronize(planned_on));
         const std::vector<double> r_in_place(pinned, pinned + host.size()),
-            r_in(pinned + host.size(), pinned + 2 * host.size()), r_out(pinned + 2 * host.size(), pinned + 3 * host.size());
+            r_in(pinned + host.size(), pinned + 2 * host.size()),
+            r_out(pinned + 2 * host.size(), pinned + 3 * host.size());
         HPXFFT_CUDA_CHECK(cudaFreeHost(pinned));
         HPXFFT_CUDA_CHECK(cudaStreamDestroy(reader));
         HPXFFT_CUDA_CHECK(cudaEventDestroy(queued));

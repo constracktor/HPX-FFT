@@ -44,9 +44,9 @@ struct hpxfft::fft2D::distributed::loop_gpu::impl
     std::size_t this_locality = 0, num_localities = 0;
     int device = 0;
     bool all_to_all = false;
-    bool ready = false;        // host API: the data of initialize is here, one fft_2d_r2c allowed
-    bool initialized = false;  // shape, plans, scratch and exchange are set up
-    bool broken = false;       // a transform failed: initialize again
+    bool ready = false;               // host API: the data of initialize is here, one fft_2d_r2c allowed
+    bool initialized = false;         // shape, plans, scratch and exchange are set up
+    bool broken = false;              // a transform failed: initialize again
     std::atomic<bool> busy{ false };  // a transform of this object runs
     std::string basename;
     // GPU resources. Order matters: the streams outlive what was enqueued on them, the buffers and plans the streams.
@@ -171,7 +171,8 @@ void hpxfft::fft2D::distributed::loop_gpu::impl::setup(
     dim_r_y = r_y;
     if (dim_c_y < num_localities)
     {
-        throw std::invalid_argument("Number of complex values in y (ny / 2 + 1) is smaller than the number of localities");
+        throw std::invalid_argument(
+            "Number of complex values in y (ny / 2 + 1) is smaller than the number of localities");
     }
     all_to_all = COMM_FLAG == "all_to_all";
     if (all_to_all && num_localities < 3)
@@ -292,7 +293,11 @@ void hpxfft::fft2D::distributed::loop_gpu::initialize(
 }
 
 void hpxfft::fft2D::distributed::loop_gpu::initialize(
-    const std::size_t nx, const std::size_t ny, const std::string COMM_FLAG, const std::string /*PLAN_FLAG*/, const int device)
+    const std::size_t nx,
+    const std::size_t ny,
+    const std::string COMM_FLAG,
+    const std::string /*PLAN_FLAG*/,
+    const int device)
 {
     impl &m = *impl_;
     // not while a transform of this object runs (std::logic_error, on this locality only)
@@ -340,7 +345,8 @@ hpxfft::fft2D::distributed::loop_gpu::impl::run(double2 *const buf, cudaStream_t
     m.fft_r2c.execute(reinterpret_cast<double *>(buf), z_buf);
     m.ev_r2c.record(s);
     {
-        // rows for the other localities: block j holds the y columns [y_offsets[j], y_offsets[j + 1]) of every local row
+        // rows for the other localities: block j holds the y columns [y_offsets[j], y_offsets[j + 1]) of every local
+        // row
         std::vector<comm_row_t> rows(L);
         // the packing on s writes the rows: it must be done before they are freed (also by an exception); work queued
         // on s after the pack (by the caller too) is not waited for
@@ -428,7 +434,13 @@ hpxfft::fft2D::distributed::loop_gpu::vector_2d hpxfft::fft2D::distributed::loop
 {
     impl &m = *impl_;
     return hpxfft::util::host_transform(
-        m.busy, m.ready, m.broken, { &m.ex }, "fft_2d_r2c of the 2D GPU loop", [] {}, [this] { return host_transform(); });
+        m.busy,
+        m.ready,
+        m.broken,
+        { &m.ex },
+        "fft_2d_r2c of the 2D GPU loop",
+        [] {},
+        [this] { return host_transform(); });
 }
 
 // upload, run, download

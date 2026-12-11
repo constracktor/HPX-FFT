@@ -148,7 +148,7 @@ class device_exchange
     }
 
     // Phases of one transform: exchange(phase) takes phase < max_phases.
-    static constexpr std::size_t max_phases = 8;
+    constexpr static std::size_t max_phases = 8;
 
     // Starts a transform on the exchange (collective: every site calls it once per transform, before its first
     // exchange). The first transform after initialize has the epoch 0, every further one the next epoch: the exchanges
@@ -232,12 +232,10 @@ class device_exchange
                 what = e.what();
             }
             catch (...)
-            {
-            }
+            { }
         }
         catch (...)
-        {
-        }
+        { }
         for (std::size_t site = 0; site < num_localities; ++site)
         {
             if (site != this_locality)
@@ -294,11 +292,13 @@ class device_exchange
     {
         set_device();
         cudaStream_t s = recv_streams[src].get();
+
         struct received
         {
             comm_row_t row;
             std::optional<device_buffer<double2>> local;
         };
+
         // owned outside the try block: on an exception the copy and kernels already queued on s may still use the
         // row, which the pool reuses as soon as it is freed
         auto kept = std::make_shared<received>(received{ std::move(row), std::nullopt });
@@ -456,8 +456,8 @@ class device_exchange
     int device = 0;
     bool all_to_all = false;
     bool mailbox_mode = false;
-    bool open = false;    // mailbox exchange initialized, its transform not finished
-    bool failed = false;  // failure markers sent
+    bool open = false;          // mailbox exchange initialized, its transform not finished
+    bool failed = false;        // failure markers sent
     bool broken = false;        // a transform failed (fail()): begin throws until initialize
     bool in_transform = false;  // begin was called, finish or fail not yet
     bool begun = false;         // begin was called since initialize

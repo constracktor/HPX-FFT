@@ -3,13 +3,13 @@
 #include "../../core/include/hpxfft/util/device_vector_2d.hpp"
 #include "../../core/include/hpxfft/util/host_registration.hpp"
 #include "../../core/include/hpxfft/util/vector_2d.hpp"
-#include <vector>
 #include "common_gpu.hpp"
 #include <atomic>
 #include <chrono>
 #include <stdexcept>
 #include <thread>
 #include <utility>
+#include <vector>
 
 TEST_CASE("stream_sync_guard waits for the queued work when an exception leaves its scope", "[gpu][util]")
 {
@@ -60,7 +60,7 @@ TEST_CASE("event_sync_guard waits for the work up to mark only", "[gpu][util]")
             stream.get(),
             [](void *flag)
             {
-                for (int i = 0; i < 10000 && !static_cast<std::atomic<bool> *>(flag)->load(); ++i)
+                for (int i = 0; i < 10'000 && !static_cast<std::atomic<bool> *>(flag)->load(); ++i)
                 {
                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 }
@@ -89,8 +89,7 @@ TEST_CASE("event_sync_guard waits for the work up to mark only", "[gpu][util]")
         throw std::runtime_error("unwind");
     }
     catch (const std::runtime_error &)
-    {
-    }
+    { }
     CHECK(done.load());
     CHECK(cudaStreamQuery(stream.get()) == cudaSuccess);
 }
@@ -158,8 +157,7 @@ TEST_CASE("host_registration page-locks a host buffer for its scope only", "[gpu
         throw std::runtime_error("unwind");
     }
     catch (const std::runtime_error &)
-    {
-    }
+    { }
     CHECK(cudaStreamQuery(stream.get()) == cudaSuccess);
     CHECK(memory_type(host.data()) == cudaMemoryTypeUnregistered);
     CHECK(host(1, n / 2 - 1) == 1.5);

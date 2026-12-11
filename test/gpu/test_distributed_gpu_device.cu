@@ -35,8 +35,8 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <cuda_runtime.h>
 #include <hpx/hpx_init.hpp>
@@ -77,11 +77,10 @@ __global__ void add_kernel(double *data, std::size_t n, double value)
 __global__ void spin_kernel(volatile int *flag, double seconds)
 {
     const long long start = clock64();
-    int rate_khz = 1410000;  // A100 boost clock (a bound only)
+    int rate_khz = 1'410'000;  // A100 boost clock (a bound only)
     const long long limit = static_cast<long long>(seconds * rate_khz * 1000.0);
     while (*flag == 0 && clock64() - start < limit)
-    {
-    }
+    { }
 }
 
 unsigned blocks_of(std::size_t n) { return static_cast<unsigned>((n + 255) / 256); }
@@ -146,8 +145,12 @@ std::vector<double> output_of(const hpxfft::util::local_layout &l, const double 
 
 // largest error of the output block against the reference (times `factor`, plus `offset` + `offset` i), relative to
 // the largest value
-double max_error(const hpxfft::util::local_layout &l, const std::vector<double> &out, reference::rfft2 &ref,
-                 std::size_t nx, double factor = 1.0, double offset = 0.0)
+double max_error(const hpxfft::util::local_layout &l,
+                 const std::vector<double> &out,
+                 reference::rfft2 &ref,
+                 std::size_t nx,
+                 double factor = 1.0,
+                 double offset = 0.0)
 {
     double scale = 0.0;
     for (const auto &c : ref.v)
@@ -174,15 +177,16 @@ double max_error(const hpxfft::util::local_layout &l, const std::vector<double> 
 // rejection failed the transform (the peers were told), the object refuses further transforms until a new initialize;
 // with p2p and all_to_all nothing was sent and the object stays usable. Either way a transform then gives the right
 // result. Appends to `what`.
-bool usable_after_rejection(loop_gpu &f,
-                            const hpxfft::util::local_layout &l,
-                            reference::rfft2 &ref,
-                            std::size_t nx,
-                            std::size_t ny,
-                            const std::string &run,
-                            bool transposed,
-                            int device,
-                            std::string &what)
+bool usable_after_rejection(
+    loop_gpu &f,
+    const hpxfft::util::local_layout &l,
+    reference::rfft2 &ref,
+    std::size_t nx,
+    std::size_t ny,
+    const std::string &run,
+    bool transposed,
+    int device,
+    std::string &what)
 {
     double *d = make_buffer(l, ny, l.buffer_doubles);
     if (run == "mailbox")
@@ -217,8 +221,7 @@ bool usable_after_rejection(loop_gpu &f,
 
 // ends the case reject_shape (no object to test after it)
 struct shape_checked
-{
-};
+{ };
 
 int hpx_main(hpx::program_options::variables_map &vm)
 {
@@ -396,14 +399,12 @@ int hpx_main(hpx::program_options::variables_map &vm)
             const long long growth = device_memory::plain_growth(after_first, after_second);
             what = std::string(same ? "bitwise equal to the host API" : "differs from the host API")
                    + " field=" + std::to_string(field) + " scratch=" + std::to_string(scratch)
-                   + " work=" + std::to_string(work)
-                   + " pool_init=" + std::to_string(pool_init) + " host_init=" + std::to_string(host_init)
-                   + " plain_init=" + std::to_string(plain_init) + " peak=" + std::to_string(peak)
-                   + " pool=" + std::to_string(after_first.used) + "/" + std::to_string(after_second.used)
-                   + " growth=" + std::to_string(growth);
+                   + " work=" + std::to_string(work) + " pool_init=" + std::to_string(pool_init)
+                   + " host_init=" + std::to_string(host_init) + " plain_init=" + std::to_string(plain_init)
+                   + " peak=" + std::to_string(peak) + " pool=" + std::to_string(after_first.used) + "/"
+                   + std::to_string(after_second.used) + " growth=" + std::to_string(growth);
             ok = same && pool_init >= scratch + work && pool_init < scratch + work + (1 << 20)
-                 && host_init >= pool_init + field
-                 && peak < field / 2 && after_second.used == after_first.used;
+                 && host_init >= pool_init + field && peak < field / 2 && after_second.used == after_first.used;
             if (gpu_shared)
             {
                 // the free memory of the device counts the allocations of the other locality too
@@ -482,7 +483,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
             ok = worst < 1e-10;
         }
         else if (mode == "wrong_device" || mode == "capacity" || mode == "managed" || mode == "misaligned"
-             || mode == "per_thread_stream")
+                 || mode == "per_thread_stream")
         {
             if (mode == "wrong_device" && ndev < 2)
             {
@@ -672,15 +673,18 @@ int hpx_main(hpx::program_options::variables_map &vm)
         ok = false;
         what = std::string("exception: ") + e.what();
     }
-    std::printf("%s locality %zu gpu2d_device %zux%zu run=%s transposed=%d mode=%s %s\n",
-                skipped ? "SKIP" : ok ? "PASS" : "FAIL",
-                me,
-                nx,
-                ny,
-                run.c_str(),
-                int(transposed),
-                mode.c_str(),
-                what.c_str());
+    std::printf(
+        "%s locality %zu gpu2d_device %zux%zu run=%s transposed=%d mode=%s %s\n",
+        skipped ? "SKIP"
+        : ok    ? "PASS"
+                : "FAIL",
+        me,
+        nx,
+        ny,
+        run.c_str(),
+        int(transposed),
+        mode.c_str(),
+        what.c_str());
     std::fflush(stdout);
     return hpx::finalize();
 }

@@ -48,13 +48,14 @@ class busy_guard
 // aligned (double2) and holds at least `needed` doubles; the stream (if not nullptr) is not cudaStreamPerThread and
 // belongs to `device` (checked with CUDA 12.8 or newer). Returns the stream to run on: `stream`, or `internal` for
 // nullptr.
-inline cudaStream_t check_device_arguments(const double *data,
-                                           const std::size_t capacity_doubles,
-                                           const std::size_t needed,
-                                           const int device,
-                                           cudaStream_t stream,
-                                           cudaStream_t internal,
-                                           const std::string &what)
+inline cudaStream_t check_device_arguments(
+    const double *data,
+    const std::size_t capacity_doubles,
+    const std::size_t needed,
+    const int device,
+    cudaStream_t stream,
+    cudaStream_t internal,
+    const std::string &what)
 {
     if (data == nullptr)
     {
@@ -66,9 +67,9 @@ inline cudaStream_t check_device_arguments(const double *data,
     }
     if (capacity_doubles < needed)
     {
-        throw std::invalid_argument(what + ": the capacity of the buffer (" + std::to_string(capacity_doubles)
-                                    + " doubles) is smaller than layout().buffer_doubles (" + std::to_string(needed)
-                                    + ")");
+        throw std::invalid_argument(
+            what + ": the capacity of the buffer (" + std::to_string(capacity_doubles)
+            + " doubles) is smaller than layout().buffer_doubles (" + std::to_string(needed) + ")");
     }
     cudaPointerAttributes attr;
     if (cudaPointerGetAttributes(&attr, data) != cudaSuccess)
@@ -147,14 +148,15 @@ inline void fail_exchanges(const exchange_list exchanges) noexcept
 // check_arguments() returns the stream to run on; run(stream) queues the transform and finishes the exchanges. An
 // exception from either fails the exchanges and the object.
 template <typename CheckArguments, typename Run>
-hpx::future<void> device_transform(std::atomic<bool> &busy,
-                                   const bool &initialized,
-                                   bool &broken,
-                                   const int device,
-                                   const exchange_list exchanges,
-                                   const std::string &what,
-                                   CheckArguments &&check_arguments,
-                                   Run &&run)
+hpx::future<void> device_transform(
+    std::atomic<bool> &busy,
+    const bool &initialized,
+    bool &broken,
+    const int device,
+    const exchange_list exchanges,
+    const std::string &what,
+    CheckArguments &&check_arguments,
+    Run &&run)
 {
     // first: initialize, which writes the flags below, takes the same guard
     const busy_guard guard(busy, what);
@@ -200,9 +202,7 @@ hpx::future<void> device_transform(std::atomic<bool> &busy,
         {
             throw std::runtime_error("injected failure after the exchange");
         }
-        return (*exchanges.begin())
-            ->stream_future(stream)
-            .then([polling](hpx::future<void> &&done) { done.get(); });
+        return (*exchanges.begin())->stream_future(stream).then([polling](hpx::future<void> &&done) { done.get(); });
     }
     catch (...)
     {
