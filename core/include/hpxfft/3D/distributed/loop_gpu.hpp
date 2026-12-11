@@ -4,11 +4,9 @@
 
 #include "../../util/local_layout.hpp"
 #include "../../util/real.hpp"
-#include "../../util/transform_guard.hpp"
 #include "../../util/vector_3d.hpp"  // for hpxfft::util::vector_3d
 #include <cstddef>
 #include <hpx/future.hpp>
-#include <map>
 #include <memory>
 #include <string>
 

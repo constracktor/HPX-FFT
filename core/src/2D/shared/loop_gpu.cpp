@@ -1,5 +1,6 @@
 #include "../../../include/hpxfft/2D/shared/loop_gpu.hpp"
 
+#include "../../../include/hpxfft/util/host_registration.hpp"
 #include "../../../include/hpxfft/util/real_length.hpp"
 #include "../../../include/hpxfft/util/strided_columns.hpp"
 #include "../../../include/hpxfft/util/transform_guard.hpp"
@@ -201,6 +202,10 @@ hpxfft::fft2D::shared::loop_gpu::vector_2d hpxfft::fft2D::shared::loop_gpu::fft_
     hpxfft::util::begin_transform(ready_, "fft_2d_r2c of the 2D shared GPU loop");
     // the three steps run back to back on the stream: wait only once, for the last one
     ready_ = true;
+    // page-locked for the two copies (see host_registration.hpp), until the stream is done with it; the asynchronous
+    // upload() / download() keep pageable copies
+    const hpxfft::util::host_registration pinned(
+        host_values_.data(), host_values_.size() * sizeof(real), stream_.get());
     upload();
     fft_2d_r2c_device();
     return download().get();
