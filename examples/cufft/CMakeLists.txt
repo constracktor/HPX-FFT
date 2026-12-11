@@ -11,7 +11,7 @@ endif()
 project(cufft_examples LANGUAGES CXX CUDA)
 
 # plain cuFFT reference of the GPU examples (no HPX)
-find_package(CUDAToolkit 12.4 REQUIRED)
+find_package(CUDAToolkit 12.8 REQUIRED)
 add_executable(cufft_2d cufft_2d.cu)
 target_link_libraries(cufft_2d PRIVATE CUDA::cufft CUDA::cudart)
 

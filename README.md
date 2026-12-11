@@ -163,7 +163,7 @@ hpx package describe that setup.
   Transports: `--hpx:ini=hpx.parcel.mpi.device_memory=1|0`, `--hpx:ini=hpx.parcel.device_conduit=ucx|nccl`. The NCCL conduit creates its
   communicators on first use, which dominates a single transform; use `--repeat` to measure the steady state.
 - Tests: `ctest -L gpu` (they skip themselves without a CUDA device); the multi-locality ones are
-  `gpu_dist_*` (run on 1 to 4 localities, sharing the GPUs of the node if it has fewer), those of the device-resident
+  `gpu_dist_*` (run on 1 to 9 localities, sharing the GPUs of the node if it has fewer), those of the device-resident
   API `gpu_dev_*`.
 - Benchmarks: `benchmark/gpu_benchmark.sh shared` and `gpu_benchmark.sh strong|weak mailbox|p2p|all_to_all
   mpi_device|mpi_staged|tcp|ucx|nccl [--device_resident]` (environment `PARTITION`, `GPUS_PER_NODE`, `BASE_POW`,

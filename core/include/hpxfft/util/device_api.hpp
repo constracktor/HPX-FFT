@@ -46,7 +46,7 @@ class busy_guard
 // The checks of the arguments of a device-resident transform, before any communication (std::invalid_argument): the
 // buffer is plain device memory on `device` (not managed, not host memory, not memory of another device), 16 byte
 // aligned (double2) and holds at least `needed` doubles; the stream (if not nullptr) is not cudaStreamPerThread and
-// belongs to `device` (checked with CUDA 12.8 or newer). Returns the stream to run on: `stream`, or `internal` for
+// belongs to `device`. Returns the stream to run on: `stream`, or `internal` for
 // nullptr.
 inline cudaStream_t check_device_arguments(
     const double *data,

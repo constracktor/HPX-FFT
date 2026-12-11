@@ -4,7 +4,7 @@
 # Builds and installs the core library with the cuFFT backend (HPXFFT_WITH_CUDA=ON) into ./install_gpu.
 # Needs an HPX master built with CUDA and Thrust. Environment (all optional):
 #   HPX_DIR            directory of HPXConfig.cmake of that HPX (default: found through CMAKE_PREFIX_PATH)
-#   CUDA_HOME          CUDA toolkit >= 12.4 (default: /usr/local/cuda)
+#   CUDA_HOME          CUDA toolkit >= 12.8 (default: /usr/local/cuda)
 #   CUDA_ARCHITECTURES e.g. 80 for A100 (default 80)
 #   CUDA_HOST_COMPILER host compiler of nvcc (default: the C++ compiler of CMake)
 #   BUILD_DIR, INSTALL_DIR  default build_gpu and ./install_gpu
