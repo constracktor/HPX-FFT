@@ -204,6 +204,14 @@ jobs:
           -DHPXFFT_DIR=$(find $GITHUB_WORKSPACE/install -name HPXFFTConfig.cmake -printf '%h' -quit)
         cmake --build test/build -j 4
 
+    - name: Build examples
+      run: |
+        cmake -S examples/hpxfft -B examples/hpxfft/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-13 \
+          -DCMAKE_CUDA_HOST_COMPILER=g++-13 -DCMAKE_CUDA_ARCHITECTURES=80 \
+          -DHPX_DIR=$(dirname $(find /opt/hpx -name HPXConfig.cmake | head -1)) \
+          -DHPXFFT_DIR=$(find $GITHUB_WORKSPACE/install -name HPXFFTConfig.cmake -printf '%h' -quit)
+        cmake --build examples/hpxfft/build -j 4
+
     # no device on the runner: the GPU tests report "skipped", they must not fail
     - name: Test (the GPU tests skip)
       working-directory: test/build
