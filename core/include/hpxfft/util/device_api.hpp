@@ -147,6 +147,10 @@ inline void fail_exchanges(const exchange_list exchanges) noexcept
 // with p2p and all_to_all they wait in their exchange.
 // check_arguments() returns the stream to run on; run(stream) queues the transform and finishes the exchanges. An
 // exception from either fails the exchanges and the object.
+// The transform is ordered after the work queued on the stream before the call (nullptr: the internal stream of the
+// object, not the legacy default stream). The call suspends in the exchanges and returns once its work is queued; the
+// future is ready when the stream has passed the end. Staging transports make HPX copy device rows with thrust::copy on
+// the legacy default stream: work the caller keeps queued there delays the exchange.
 template <typename CheckArguments, typename Run>
 hpx::future<void> device_transform(
     std::atomic<bool> &busy,

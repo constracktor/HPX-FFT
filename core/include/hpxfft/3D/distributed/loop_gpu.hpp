@@ -36,10 +36,10 @@ struct slab
     slab(const slab &) = delete;
     slab &operator=(const slab &) = delete;
 
-    // COMM_FLAG: "p2p" (default exchange: per-peer channel communicator, blocks are unpacked as they arrive) or
-    // "all_to_all" (hpx::collectives::all_to_all with device rows, at least three localities) or "mailbox" (like p2p,
-    // but a plain action deposits the rows in a mailbox of the destination: HPX does not copy the received row, as the
-    // channel communicator of p2p does). nz: real values per row in z, 0 derives it from the row length. device: CUDA
+    // COMM_FLAG: "mailbox" (default of the examples: a plain action deposits the rows in a mailbox of the destination,
+    // blocks are unpacked as they arrive, HPX does not copy the received row) or "p2p" (per-peer channel communicator,
+    // which copies the received row) or "all_to_all" (hpx::collectives::all_to_all with device rows, at least three
+    // localities). nz: real values per row in z, 0 derives it from the row length. device: CUDA
     // device (-1: SLURM_LOCALID modulo the visible devices, or the current one; give each locality exactly one visible
     // GPU). Collective.
     void initialize(vector_3d values_vec,

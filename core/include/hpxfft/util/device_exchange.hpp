@@ -206,7 +206,9 @@ class device_exchange
     // further transform of the exchange (until initialize). With the mailbox exchange a failure marker (with the
     // message of the exception) goes to every peer, whose receives from this site that have no row then throw instead
     // of waiting; rows already sent stay valid. Never waits, never throws. The p2p and all_to_all exchanges have no
-    // such side channel: their peers wait (see the README, GPU support).
+    // such side channel: their peers (and the barrier of set_synchronize_after_upload) wait forever. The marker goes
+    // out once per initialize, a peer that already finished fails its next transform. Rows nobody received are dropped
+    // when the object is destroyed or initialized again, at the latest when the HPX runtime shuts down.
     void fail() noexcept
     {
         broken = true;
