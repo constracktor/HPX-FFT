@@ -43,7 +43,7 @@ The requirements can be also installed using the provided spack environments in 
 environments add the HPX recipe in `spack-repo/spack_repo/hpxfft` themselves). `hpxfft_ci.yaml` is the CI
 environment (HPX 2.0.0, TCP). The machine environments `hpxfft_x86_buran` and `hpxfft_x86_nasrin`
 use HPX 2.0.0 (`cxxstd=20`) with GCC 14.2.0 and `networking=all`, so both can run the distributed tests. Only the buran,
-nasrin and CI environments are maintained; `hpxfft_x86_epyc.yaml` and `hpxfft_arm_ookami.yaml` are the unchanged
+nasrin, CI, `hpxfft_gpu_a100` and `hpxfft_ci_cuda` environments are maintained; `hpxfft_x86_epyc.yaml` and `hpxfft_arm_ookami.yaml` are the unchanged
 v0.1.0 files (HPX 1.11) and are not used by the scripts.
 
 ## How to Compile HPX-FFT
@@ -64,121 +64,55 @@ Submitted with `sbatch`, the scripts write their logs to the submit directory (`
 
 ## GPU support (cuFFT)
 
-The real-to-complex FFTs also run on NVIDIA GPUs (`HPXFFT_WITH_CUDA=ON`): cuFFT does the 1D transforms as batched
-plans (strided plans on the columns, no transpose on one GPU), CUDA kernels pack and transpose the data, and the GPUs of
-the localities (one GPU per locality) exchange `hpx::thrust::device_vector` rows over HPX parcels. The classes keep the
-data layouts and the uneven blocks of the CPU classes:
+The real-to-complex FFTs also run on NVIDIA GPUs (`HPXFFT_WITH_CUDA=ON`): cuFFT does the 1D transforms as batched plans,
+CUDA kernels pack and transpose the data, and the GPUs of the localities (one GPU per locality) exchange
+`hpx::thrust::device_vector` rows over HPX parcels. The classes keep the data layouts of the CPU classes.
 
-- `hpxfft::fft2D::shared::loop_gpu` and `hpxfft::fft3D::shared::loop_gpu`: one GPU, host in/out, and the device
-  resident `upload()` / `fft_2d_r2c_device()` / `download()` (3D: `fft_3d_r2c_device()`), asynchronous on the stream of
-  the object.
-- `hpxfft::fft2D::distributed::loop_gpu`, `hpxfft::fft3D::distributed::loop_gpu::slab` and
-  `hpxfft::fft3D::distributed::loop_gpu::pencil`: one GPU per locality; `initialize` takes `"mailbox"`, `"p2p"` or `"all_to_all"` as
-  COMM_FLAG (a barrier after the upload, `set_synchronize_after_upload`, is a benchmarking aid), and the transposed output (`set_transposed_output`) skips the exchanges back.
+- `hpxfft::fft2D::shared::loop_gpu` and `hpxfft::fft3D::shared::loop_gpu`: one GPU, host in/out, or device resident
+  with `upload()` / `fft_2d_r2c_device()` (3D: `fft_3d_r2c_device()`) / `download()`.
+- `hpxfft::fft2D::distributed::loop_gpu`, `hpxfft::fft3D::distributed::loop_gpu::slab` and `::pencil`: one GPU per
+  locality. The host API is `initialize` with the data and `fft_2d_r2c` / `fft_3d_r2c`; the transposed output
+  (`set_transposed_output`, in 3D before `initialize`) skips the exchanges back.
 
-Host copies: the `vector_2d` / `vector_3d` buffers are ordinary (pageable) memory, from which a copy blocks the calling
-worker thread and runs at about half the PCIe bandwidth. The distributed classes and the 3D shared loop page-lock them
-(`cudaHostRegister`) for the copies of a transform and unlock them before it returns (also on an exception; if the
-registration fails the copies stay pageable), and the distributed classes write a non-transposed result into the input
-buffer, whose pages are mapped already. The asynchronous `upload()` / `download()` of the 2D shared loop keep pageable copies.
+Device-resident API of the distributed classes: the shape-only `initialize(nx, ny, [nz,] COMM_FLAG, PLAN_FLAG, device)`,
+then `fft_2d_r2c_device(data, capacity_doubles, stream)` (3D: `fft_3d_r2c_device`) transforms a device buffer of the
+caller in place, as often as needed. The buffer is plain device memory (`cudaMalloc`) of at least
+`layout().buffer_doubles` doubles; it holds padded rows of `2 * (n / 2 + 1)` doubles and receives the result, transposed
+(the Y-slab layout of cuFFTMp) with `set_transposed_output(true)`. The call is collective and returns a future that is
+ready when the stream has passed the end of the transform. See `util/device_api.hpp` and `util/local_layout.hpp` for the
+layout, the stream rules and the checks.
 
-Device-resident API of the distributed classes (2D `loop_gpu`, 3D `loop_gpu::slab` and `loop_gpu::pencil`): the shape-only
-`initialize(nx, ny, COMM_FLAG, PLAN_FLAG, device)` (3D: `initialize(nx, ny, nz, COMM_FLAG, PLAN_FLAG, device)`) sets up
-the shape, plans, one scratch buffer and the exchange(s), without a buffer for the data; then
-`fft_2d_r2c_device(data, capacity_doubles, stream)` (3D: `fft_3d_r2c_device`) transforms a device buffer of the caller
-in place, as often as needed. `layout()` (`hpxfft::util::local_layout`) describes the block of the locality for the
-current `set_transposed_output`: the input is `in_rows = in_n0 x in_n1` padded rows of `in_row_len = 2 * (n / 2 + 1)`
-doubles for the last dimension n (global indices of the first row `in_offset`, `in_offset1`; `in_n1 = 1` in 2D), the
-output `out_n0 x out_n1 x out_n2` complex values from the start of the same buffer (global indices of the first one
-`out_offset`, `out_offset1`, `out_offset2`; `out_n2 = 1` in 2D). Non-transposed, the output has the shape of the input
-(2D: the x rows of the locality; slab: (x_local, y, z); pencil: (x_local, y_local, z)). Transposed: 2D (y_local, x),
-the `local_y_count()` y frequencies times `nx` (the Y-slab layout of cuFFTMp); slab (y_local, z, x) with `y_local =
-local_y_count()` from `local_y_offset()` (y distributed like the Y-slabs of cuFFTMp's shuffled 3D output, within a slab
-the order of z and x differs); pencil (y_local, z_local, x) from (`local_y_offset()`, `local_z_offset()`). The buffer must
-hold `buffer_doubles` doubles, the larger of the input and the output block (pencil: of the input and the x pencils,
-the transposed block, which pass through the buffer for either output): with uneven splits the transposed block is
-larger than the input on the first localities. It must be plain device memory (`cudaMalloc` / `cudaMallocAsync`) on the
-GPU of the object, 16 byte aligned; host, managed or other-device memory and a too small capacity give
-`std::invalid_argument` before any communication. Rejections: a call before `initialize` and a call (or an `initialize`)
-while another transform of the object runs give `std::logic_error` on that locality only (nothing is sent, the object and the running
-transform stay as they are; under correct use they occur alike on every locality). The checks of the buffer and the
-stream, and the refusal of an object whose previous transform failed, are per locality and may differ between
-localities: with `mailbox` such a rejection fails the transform (the peers get a failure marker, their transform
-throws instead of waiting, see Failures below; every object needs a new `initialize`); with `p2p` and `all_to_all`
-nothing is sent and the object stays usable, but peers that passed their checks wait in their exchange, so pass the
-same kind of buffer on every locality. Stream contract: the transform is ordered
-after the work queued on `stream` before the call (`nullptr`: the internal stream of the object, not the legacy default
-stream), and work queued on `stream` after the call runs after it. `cudaStreamPerThread` is rejected
-(`std::invalid_argument`): the call suspends and may resume on another OS thread, whose per-thread stream is another one. The call is collective, runs on an HPX thread,
-suspends in the exchanges and returns once all its work is queued; its future is ready when the stream has passed the
-end of the transform. The caller keeps the buffer alive and leaves it alone until then. Transports that stage device rows
-through the host make HPX copy them with `thrust::copy` on the legacy default stream: work the caller keeps queued
-there delays the exchange. One transform at a time per
-object (`std::logic_error` otherwise); a failed transform leaves the buffer undefined and the object unusable until the
-next `initialize`. The device calls do not update `get_measurement`. The host API (`initialize` with a `vector_2d` /
-`vector_3d`, `fft_2d_r2c` / `fft_3d_r2c`, one transform per `initialize`, `set_transposed_output` before `initialize` in
-3D) is the same transform on an internal buffer with the host copies around it, so both give the same bits. The 3D
-shared loop has the host API only. Examples: `hpxfft_distributed_loop_gpu_2d_device`,
-`hpxfft_distributed_loop_gpu_3d_slab_device` and `hpxfft_distributed_loop_gpu_3d_pencil_device`.
+The exchange of the distributed classes is selected by `COMM_FLAG`:
 
-HPX has no GPU specific collectives. What it has since HPX master (2.1) is the serialization of
-`hpx::thrust::device_vector` (parcels carry device memory: directly with a CUDA-aware MPI parcelport or a device
-conduit, otherwise staged through pinned host memory by HPX itself). The distributed class builds on that:
+| `COMM_FLAG` | exchange |
+|---|---|
+| `mailbox` (default of the examples) | one plain action per block deposits a `device_vector` in a mailbox of the destination; blocks are unpacked as they arrive, no copy of the received row |
+| `p2p` | the same over a channel communicator (`hpx::collectives::set` / `get`); `get` copies the received row |
+| `all_to_all` | `hpx::collectives::all_to_all` with device rows, three or more localities, for comparison |
 
-- `mailbox` (recommended, default of the examples): every locality sends one block to each other locality with a plain action that deposits the
-  block (a `device_vector` argument) in a mailbox of the destination, and unpacks each block as soon as it arrives, on a stream of its own, so unpacking
-  overlaps the transfers of the other blocks. It works for any number of localities. Unlike `p2p` it does not copy the received row.
-- `p2p`: the same with a channel communicator (`hpx::collectives::set` / `get` of a `device_vector`); `get` copies the received row. Works with the plain
-  collectives API, no action registration.
-- `all_to_all`: `hpx::collectives::all_to_all` with device rows and a pairwise threshold of 0, for comparison (slowest of the three). HPX routes an all_to_all of
-  fewer than three sites through a root, so it is only accepted for three or more localities.
+Only `mailbox` tells the peers about a failure of one locality (they throw instead of waiting); with the others the peers
+wait forever, so use a time limit. See `util/device_exchange.hpp`.
 
-Failures: if the transform throws on one locality (a CUDA or allocation error, also before its rows are sent or after
-its exchanges finished), the `mailbox` exchange sends a failure marker to the peers of that locality (once per
-`initialize`: a marker does not invalidate rows already sent, a peer that completed the transform fails its next one); their receives then throw a
-`std::runtime_error` naming the failed locality and its error, they fail in turn and tell their own peers (the other
-group of the pencil), so every locality ends the transform with an error. `p2p` and `all_to_all` have no such side
-channel: the peers of a locality that failed before sending wait forever in their `get` / `all_to_all`, as does every
-locality in the barrier of `set_synchronize_after_upload` if one fails before it (stop the job, e.g. with a time limit).
-Rows nobody received (after a failure) are dropped when the object is destroyed or initialized again, and at the
-latest when the HPX runtime shuts down.
+Requirements: CUDA 12.8 (nvcc 13 aborts on HPX archives) and an HPX master with `HPX_WITH_CUDA=ON` and
+`HPX_WITH_THRUST=ON`, e.g. `e162ab710c03e5d32c34a08bb0a058196ac1cba9` (2026-12-02). For direct device-to-device transfers
+add `HPX_WITH_PARCELPORT_CUDA_SUPPORT=ON` (CUDA-aware MPI) or a device conduit (`HPX_WITH_DEVICE_CONDUIT_UCX=ON` /
+`HPX_WITH_DEVICE_CONDUIT_NCCL=ON`). `spack-repo/environments/hpxfft_gpu_a100.yaml` and `hpxfft_ci_cuda.yaml` describe the
+setup.
 
-Requirements: CUDA 12.8 (earlier nvcc versions do not compile the stdexec of HPX master; nvcc 13 aborts on HPX
-archives), and an HPX built with
-`HPX_WITH_CUDA=ON` and `HPX_WITH_THRUST=ON` from a master that has the thrust serialization, e.g. the master of
-2026-12-02 (`e162ab710c03e5d32c34a08bb0a058196ac1cba9`; later masters with the nvcc problem of
-`task_size_chunk_size.hpp` need a patched header). For direct device-to-device transfers add
-`HPX_WITH_PARCELPORT_CUDA_SUPPORT=ON` (CUDA-aware Open MPI/MPICH) or a device conduit
-(`HPX_WITH_DEVICE_CONDUIT_UCX=ON` / `HPX_WITH_DEVICE_CONDUIT_NCCL=ON`). The spack environment
-`spack-repo/environments/hpxfft_gpu_a100.yaml` and the variants `thrust`, `cuda_parcelport` and `device_conduit` of the
-hpx package describe that setup.
-
-- `compile_gpu.sh`: builds the library with the cuFFT backend in `build_gpu/` and installs it to `install_gpu/`; the
-  environment variables `HPX_DIR`, `CUDA_HOME`, `CUDA_ARCHITECTURES` and `CUDA_HOST_COMPILER` select HPX and CUDA.
-- Examples (built when the installed library has the backend): `hpxfft_shared_loop_gpu_{2d,3d}`,
-  `hpxfft_distributed_loop_gpu_2d`, `hpxfft_distributed_loop_gpu_3d_slab` and `hpxfft_distributed_loop_gpu_3d_pencil`
-  (`--run=mailbox|p2p|all_to_all --device=<n> --repeat=<n>`), their device-resident variants `*_device`, and
-  the plain cuFFT reference `examples/cufft/cufft_2d.cu`. Start one locality per GPU, e.g.
+- `compile_gpu.sh`: builds the library with the cuFFT backend in `build_gpu/` and installs it to `install_gpu/`
+  (environment variables `HPX_DIR`, `CUDA_HOME`, `CUDA_ARCHITECTURES`, `CUDA_HOST_COMPILER`). The tests and examples
+  are built against it with `-DHPXFFT_DIR=install_gpu/lib64/cmake/HPXFFT`.
+- Examples: `hpxfft_shared_loop_gpu_{2d,3d}`, `hpxfft_distributed_loop_gpu_2d`, `hpxfft_distributed_loop_gpu_3d_slab`,
+  `hpxfft_distributed_loop_gpu_3d_pencil` (`--run=mailbox|p2p|all_to_all --device=<n> --repeat=<n>`) and their
+  device-resident variants `*_device`. Start one locality per GPU, e.g.
   `srun --mpi=pmix -n 4 --gpus-per-task=1 --gpu-bind=single:1 hpxfft_distributed_loop_gpu_2d --nx=16384 --ny=16384`.
-  Transports: `--hpx:ini=hpx.parcel.mpi.device_memory=1|0`, `--hpx:ini=hpx.parcel.device_conduit=ucx|nccl`. The NCCL conduit creates its
-  communicators on first use, which dominates a single transform; use `--repeat` to measure the steady state.
-- Tests: `ctest -L gpu` (they skip themselves without a CUDA device); the multi-locality ones are
-  `gpu_dist_*` (run on 1 to 9 localities, sharing the GPUs of the node if it has fewer), those of the device-resident
-  API `gpu_dev_*`.
-- Benchmarks: `benchmark/gpu_benchmark.sh shared` and `gpu_benchmark.sh strong|weak mailbox|p2p|all_to_all
-  mpi_device|mpi_staged|tcp|ucx|nccl [--device_resident]` (environment `PARTITION`, `GPUS_PER_NODE`, `BASE_POW`,
-  `GPU_POW`, `DIM=2d|slab|pencil`, `REPEAT`; `--device_resident` runs the device-resident example of `DIM` with
-  `--repeat=$REPEAT`, default 10).
-- cuFFTMp (2D and 3D r2c) as the distributed GPU reference: `examples/cufft/cufftmp_2d.cu` (a 3D transform with the
-  sixth argument nz).
+  Transports: `--hpx:ini=hpx.parcel.mpi.device_memory=1|0`, `--hpx:ini=hpx.parcel.device_conduit=ucx|nccl`.
+- Tests: `ctest -L gpu` (they skip themselves without a CUDA device).
+- Benchmarks: `benchmark/gpu_benchmark.sh` (usage in its header); cuFFTMp as the distributed GPU reference:
+  `examples/cufft/cufftmp_2d.cu`.
 
-Limitations: double precision only; the scatter and agas variants have no GPU version; `all_to_all` needs at least three
-localities (per direction for the pencil), below that HPX routes it through a root; `srun --mpi=pmix` fails on anvil
-with the Open MPI of the spack view (PMIx munge plugin missing; it works on the toranj nodes with Open MPI 5.0.8; 5.0.5 fails over two nodes): start the localities as plain processes (TCP
-parcelport, `CUDA_VISIBLE_DEVICES` per locality) as `test/gpu/run_gpu_localities.sh` does, or set `LAUNCHER=local` for
-the benchmark scripts. Every locality must see exactly one GPU (`--gpu-bind=single:1` or `CUDA_VISIBLE_DEVICES`): HPX
-allocates received device rows on the GPU that is current on its threads, and the classes copy a row that landed on
-another GPU over peer to peer, but a locality with several visible GPUs crashed in HPX's deserialization.
+Limitations: double precision only; no GPU version of the scatter and agas variants. Every locality should see exactly
+one GPU (`--gpu-bind=single:1` or `CUDA_VISIBLE_DEVICES`), as `test/gpu/run_gpu_localities.sh` does.
 
 ## Problem Sizes
 
