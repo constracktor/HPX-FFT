@@ -108,7 +108,8 @@ hpxfft::fft3D::distributed::loop_gpu::slab::slab() :
 
 hpxfft::fft3D::distributed::loop_gpu::slab::~slab() = default;
 hpxfft::fft3D::distributed::loop_gpu::slab::slab(slab &&) noexcept = default;
-hpxfft::fft3D::distributed::loop_gpu::slab &hpxfft::fft3D::distributed::loop_gpu::slab::operator=(slab &&) noexcept = default;
+hpxfft::fft3D::distributed::loop_gpu::slab &
+hpxfft::fft3D::distributed::loop_gpu::slab::operator=(slab &&) noexcept = default;
 
 std::size_t hpxfft::fft3D::distributed::loop_gpu::slab::local_y_count() const
 {

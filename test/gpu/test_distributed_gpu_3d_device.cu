@@ -1,8 +1,8 @@
-// Device-resident API of the 3D distributed GPU classes (fft_3d_r2c_device of loop_gpu::slab and loop_gpu::pencil, --dim=slab |
-// pencil): one case per process invocation on several localities (see run_gpu_localities.sh), selected by --mode, as
-// in test_distributed_gpu_2d_device.cu (2D). Every locality fills its input block (layout()) in a device buffer of its
-// own, transforms it and checks its output block against a naive DFT (or the host API). Prints one PASS or FAIL line
-// per locality.
+// Device-resident API of the 3D distributed GPU classes (fft_3d_r2c_device of loop_gpu::slab and loop_gpu::pencil,
+// --dim=slab | pencil): one case per process invocation on several localities (see run_gpu_localities.sh), selected by
+// --mode, as in test_distributed_gpu_2d_device.cu (2D). Every locality fills its input block (layout()) in a device
+// buffer of its own, transforms it and checks its output block against a naive DFT (or the host API). Prints one PASS
+// or FAIL line per locality.
 //   equal        the device API gives the same bits as the host API (null stream: the internal stream)
 //   inplace      the result is in the caller buffer (bitwise the host API); the shape-only initialize allocates the
 //                scratch and the work area only (the default memory pool, and plain allocations from the free memory
