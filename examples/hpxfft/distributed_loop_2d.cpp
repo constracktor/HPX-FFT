@@ -2,6 +2,7 @@
 #include "hpxfft/util/create_dir.hpp"      // for hpxfft::util::create_parent_dir
 #include "hpxfft/util/fftw_wisdom.hpp"     // for hpxfft::util::import_wisdom, hpxfft::util::export_wisdom
 #include "hpxfft/util/print_vector_2d.hpp"  // for hpxfft::util::print_vector_2d
+#include "zero_fill.hpp"
 #include <chrono>                           // for std::chrono::seconds
 #include <fstream>                          // for std::ofstream
 #include <hpx/hpx_init.hpp>
@@ -81,7 +82,9 @@ int hpx_main(hpx::program_options::variables_map &vm)
     // connections, and with the buffer pool (HPXFFT_BUFFER_POOL) later exchanges reuse the memory of this one
     for (int w = 0; w < warmup; ++w)
     {
-        hpxfft::fft2D::distributed::vector_2d warm_vec(n_x_local, 2 * dim_c_y);
+        hpxfft::fft2D::distributed::vector_2d warm_vec(
+            n_x_local, 2 * dim_c_y, hpxfft::fft2D::distributed::vector_2d::uninitialized);
+        zero_in_parallel(warm_vec, n_x_local);
         hpxfft::fft2D::distributed::loop warm;
         warm.set_transposed_output(transposed_out);
         warm.set_hierarchical_parameters(vm["hier_arity"].as<std::size_t>(), vm["hier_threshold"].as<std::size_t>());
