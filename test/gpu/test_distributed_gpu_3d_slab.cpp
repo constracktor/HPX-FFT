@@ -41,7 +41,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
             device = ndev > 0 ? ndev - 1 - static_cast<int>(me % ndev) : -1;
         }
         const std::size_t nxl = nx / nl, x0 = me * nxl;
-        hpxfft::fft3D::distributed::slab_gpu::vector_3d v(nxl, ny, 2 * dcz);
+        hpxfft::fft3D::distributed::loop_gpu::slab::vector_3d v(nxl, ny, 2 * dcz);
         for (std::size_t i = 0; i < nxl; ++i)
         {
             for (std::size_t j = 0; j < ny; ++j)
@@ -52,7 +52,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
                 }
             }
         }
-        hpxfft::fft3D::distributed::slab_gpu f;
+        hpxfft::fft3D::distributed::loop_gpu::slab f;
         f.set_transposed_output(transposed);
         f.set_synchronize_after_upload(vm["sync"].as<bool>());
         // a rejection is a std::invalid_argument (with --expect_what in its message); any other exception (e.g. a
@@ -175,7 +175,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
 int main(int argc, char **argv)
 {
     namespace po = hpx::program_options;
-    po::options_description desc("test_distributed_gpu_3d");
+    po::options_description desc("test_distributed_gpu_3d_slab");
     desc.add_options()("nx", po::value<std::size_t>()->default_value(8), "x")(
         "ny", po::value<std::size_t>()->default_value(6), "y")("nz", po::value<std::size_t>()->default_value(10), "z")(
         "run", po::value<std::string>()->default_value("p2p"), "p2p | all_to_all")(

@@ -35,7 +35,7 @@ using hpxfft::util::make_row;
 //   buffer  (yl, zl, nx)   x transform (contiguous); the transposed output. The input is consumed once exchange A has
 //                          returned. With uneven z blocks the buffer has room for the larger of input and output.
 //   exchange B back to the scratch, exchange A back to the buffer (natural output)
-struct hpxfft::fft3D::distributed::pencil_gpu::impl
+struct hpxfft::fft3D::distributed::loop_gpu::pencil::impl
 {
     std::size_t xl = 0, yl = 0, nx = 0, ny = 0, dcz = 0, nz_real = 0, zl = 0;
     std::size_t q = 0, pos_x = 0, pos_y = 0;
@@ -107,40 +107,40 @@ struct hpxfft::fft3D::distributed::pencil_gpu::impl
     comm_times run(double2 *buf, cudaStream_t s, bool transposed);
 };
 
-hpxfft::fft3D::distributed::pencil_gpu::pencil_gpu() :
+hpxfft::fft3D::distributed::loop_gpu::pencil::pencil() :
     impl_(std::make_unique<impl>())
 { }
 
-hpxfft::fft3D::distributed::pencil_gpu::~pencil_gpu() = default;
-hpxfft::fft3D::distributed::pencil_gpu::pencil_gpu(pencil_gpu &&) noexcept = default;
-hpxfft::fft3D::distributed::pencil_gpu &
-hpxfft::fft3D::distributed::pencil_gpu::operator=(pencil_gpu &&) noexcept = default;
+hpxfft::fft3D::distributed::loop_gpu::pencil::~pencil() = default;
+hpxfft::fft3D::distributed::loop_gpu::pencil::pencil(pencil &&) noexcept = default;
+hpxfft::fft3D::distributed::loop_gpu::pencil &
+hpxfft::fft3D::distributed::loop_gpu::pencil::operator=(pencil &&) noexcept = default;
 
-std::size_t hpxfft::fft3D::distributed::pencil_gpu::local_z_count() const
+std::size_t hpxfft::fft3D::distributed::loop_gpu::pencil::local_z_count() const
 {
     hpxfft::util::require_initialized(impl_->initialized, "local_z_count of the 3D GPU pencil");
     return impl_->zl;
 }
 
-std::size_t hpxfft::fft3D::distributed::pencil_gpu::local_z_offset() const
+std::size_t hpxfft::fft3D::distributed::loop_gpu::pencil::local_z_offset() const
 {
     hpxfft::util::require_initialized(impl_->initialized, "local_z_offset of the 3D GPU pencil");
     return impl_->z_offsets[impl_->pos_y];
 }
 
-std::size_t hpxfft::fft3D::distributed::pencil_gpu::local_y_count() const
+std::size_t hpxfft::fft3D::distributed::loop_gpu::pencil::local_y_count() const
 {
     hpxfft::util::require_initialized(impl_->initialized, "local_y_count of the 3D GPU pencil");
     return impl_->yl;
 }
 
-std::size_t hpxfft::fft3D::distributed::pencil_gpu::local_y_offset() const
+std::size_t hpxfft::fft3D::distributed::loop_gpu::pencil::local_y_offset() const
 {
     hpxfft::util::require_initialized(impl_->initialized, "local_y_offset of the 3D GPU pencil");
     return impl_->pos_x * impl_->yl;
 }
 
-hpxfft::util::local_layout hpxfft::fft3D::distributed::pencil_gpu::layout() const
+hpxfft::util::local_layout hpxfft::fft3D::distributed::loop_gpu::pencil::layout() const
 {
     const impl &m = *impl_;
     hpxfft::util::require_initialized(m.initialized, "layout of the 3D GPU pencil");
@@ -172,13 +172,13 @@ hpxfft::util::local_layout hpxfft::fft3D::distributed::pencil_gpu::layout() cons
     return l;
 }
 
-hpxfft::real hpxfft::fft3D::distributed::pencil_gpu::get_measurement(const std::string &name) const
+hpxfft::real hpxfft::fft3D::distributed::loop_gpu::pencil::get_measurement(const std::string &name) const
 {
     return hpxfft::util::get_measurement(impl_->measurements, name);
 }
 
 // Shape, plans, scratch (and with host_buffer the device buffer of the host API) and the two exchanges. Collective.
-void hpxfft::fft3D::distributed::pencil_gpu::impl::setup(
+void hpxfft::fft3D::distributed::loop_gpu::pencil::impl::setup(
     const std::size_t x_local,
     const std::size_t y_local,
     const std::size_t c_z,
@@ -304,7 +304,7 @@ void hpxfft::fft3D::distributed::pencil_gpu::impl::setup(
     }
 }
 
-void hpxfft::fft3D::distributed::pencil_gpu::initialize(
+void hpxfft::fft3D::distributed::loop_gpu::pencil::initialize(
     vector_3d values_vec,
     const std::string COMM_FLAG,
     const std::string /*PLAN_FLAG*/,
@@ -317,7 +317,7 @@ void hpxfft::fft3D::distributed::pencil_gpu::initialize(
     m.ready = false;
     m.initialized = false;
     hpxfft::util::check_comm_flag(COMM_FLAG, { "p2p", "all_to_all", "mailbox" }, "the 3D GPU pencil");
-    const std::string basename_prefix = hpxfft::util::unique_basename_prefix("hpxfft/pencil_gpu/");
+    const std::string basename_prefix = hpxfft::util::unique_basename_prefix("hpxfft/pencil/");
     m.host_values = std::move(values_vec);
     hpxfft::util::check_equal_local_shape({ m.host_values.n_x(), m.host_values.n_y(), m.host_values.n_z() });
     const std::size_t num_localities = hpx::get_num_localities(hpx::launch::sync);
@@ -347,7 +347,7 @@ void hpxfft::fft3D::distributed::pencil_gpu::initialize(
     m.initialized = true;
 }
 
-void hpxfft::fft3D::distributed::pencil_gpu::initialize(
+void hpxfft::fft3D::distributed::loop_gpu::pencil::initialize(
     const std::size_t nx,
     const std::size_t ny,
     const std::size_t nz,
@@ -361,7 +361,7 @@ void hpxfft::fft3D::distributed::pencil_gpu::initialize(
     m.ready = false;
     m.initialized = false;
     hpxfft::util::check_comm_flag(COMM_FLAG, { "p2p", "all_to_all", "mailbox" }, "the 3D GPU pencil");
-    const std::string basename_prefix = hpxfft::util::unique_basename_prefix("hpxfft/pencil_gpu/");
+    const std::string basename_prefix = hpxfft::util::unique_basename_prefix("hpxfft/pencil/");
     // no data of the host API
     m.host_values = vector_3d();
     hpxfft::util::check_equal_local_shape({ nx, ny, nz });
@@ -384,8 +384,8 @@ void hpxfft::fft3D::distributed::pencil_gpu::initialize(
 // The transform on the device: the input block in `buf` (xl x yl padded rows), the result there too; everything on
 // `s` (and the receive streams of the exchanges, whose work is done when they return). The plans are bound to `s`.
 // Returns when all work is queued (suspends in the exchanges); ev_done marks the end on `s`.
-hpxfft::fft3D::distributed::pencil_gpu::impl::comm_times
-hpxfft::fft3D::distributed::pencil_gpu::impl::run(double2 *const buf, cudaStream_t s, const bool transposed)
+hpxfft::fft3D::distributed::loop_gpu::pencil::impl::comm_times
+hpxfft::fft3D::distributed::loop_gpu::pencil::impl::run(double2 *const buf, cudaStream_t s, const bool transposed)
 {
     namespace gpu = hpxfft::util::gpu;
     impl &m = *this;
@@ -554,7 +554,7 @@ hpxfft::fft3D::distributed::pencil_gpu::impl::run(double2 *const buf, cudaStream
     return times;
 }
 
-hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pencil_gpu::fft_3d_r2c()
+hpxfft::fft3D::distributed::loop_gpu::pencil::vector_3d hpxfft::fft3D::distributed::loop_gpu::pencil::fft_3d_r2c()
 {
     impl &m = *impl_;
     return hpxfft::util::host_transform(
@@ -575,7 +575,7 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
 }
 
 // upload, run, download
-hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pencil_gpu::host_transform()
+hpxfft::fft3D::distributed::loop_gpu::pencil::vector_3d hpxfft::fft3D::distributed::loop_gpu::pencil::host_transform()
 {
     impl &m = *impl_;
     const bool transposed = m.transposed_out_at_initialize;
@@ -643,7 +643,7 @@ hpxfft::fft3D::distributed::pencil_gpu::vector_3d hpxfft::fft3D::distributed::pe
     return result;
 }
 
-hpx::future<void> hpxfft::fft3D::distributed::pencil_gpu::fft_3d_r2c_device(
+hpx::future<void> hpxfft::fft3D::distributed::loop_gpu::pencil::fft_3d_r2c_device(
     double *const data, const std::size_t capacity_doubles, CUstream_st *const stream)
 {
     impl &m = *impl_;

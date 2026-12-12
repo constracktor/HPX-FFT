@@ -235,10 +235,6 @@ int hpx_main(hpx::program_options::variables_map &vm)
     std::string what;
     try
     {
-        if (vm["dim"].as<std::string>() != "2d")
-        {
-            throw std::runtime_error("only --dim=2d is implemented");
-        }
         int ndev = 0;
         check(cudaGetDeviceCount(&ndev), "cudaGetDeviceCount");
         const int device = static_cast<int>(me % ndev);
@@ -693,9 +689,8 @@ int hpx_main(hpx::program_options::variables_map &vm)
 int main(int argc, char **argv)
 {
     namespace po = hpx::program_options;
-    po::options_description desc("test_distributed_gpu_device");
-    desc.add_options()("dim", po::value<std::string>()->default_value("2d"), "2d")(
-        "nx", po::value<std::size_t>()->default_value(8), "rows")(
+    po::options_description desc("test_distributed_gpu_2d_device");
+    desc.add_options()("nx", po::value<std::size_t>()->default_value(8), "rows")(
         "ny", po::value<std::size_t>()->default_value(10), "real values per row")(
         "run", po::value<std::string>()->default_value("mailbox"), "mailbox | p2p | all_to_all")(
         "transposed", po::value<bool>()->default_value(false), "transposed output")(

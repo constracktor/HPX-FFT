@@ -24,7 +24,8 @@ set_tests_properties(test_device_exchange PROPERTIES LABELS gpu
 
 # the distributed GPU loops on several localities (one process per locality, one
 # GPU each when the node has enough GPUs, otherwise the localities share them)
-foreach(name distributed_gpu_2d distributed_gpu_3d distributed_gpu_3d_pencil)
+foreach(name distributed_gpu_2d distributed_gpu_3d_slab
+             distributed_gpu_3d_pencil)
   add_executable(test_${name} test_${name}.cpp)
   target_link_libraries(
     test_${name}
@@ -94,7 +95,7 @@ add_gpu_distributed_test(
 # rejected on every locality (std::invalid_argument with --expect_what in its
 # message): unknown flag, all_to_all below three localities
 add_gpu_distributed_test(
-  gpu_dist_reject_unknown_flag
+  gpu_dist_2d_reject_unknown_flag
   test_distributed_gpu_2d
   2
   --nx=8
@@ -104,7 +105,7 @@ add_gpu_distributed_test(
   --expect_what=Unsupported)
 # an odd row length is not a whole number of complex values
 add_gpu_distributed_test(
-  gpu_dist_reject_odd_row
+  gpu_dist_2d_reject_odd_row
   test_distributed_gpu_2d
   2
   --nx=8
@@ -113,7 +114,7 @@ add_gpu_distributed_test(
   --expect_throw=1
   --expect_what=even)
 add_gpu_distributed_test(
-  gpu_dist_reject_all_to_all_L2
+  gpu_dist_2d_reject_all_to_all_L2
   test_distributed_gpu_2d
   2
   --nx=8
@@ -132,7 +133,7 @@ foreach(l 1 2 3 4)
     foreach(tr 0 1)
       add_gpu_distributed_test(
         gpu_dist_3d_slab_L${l}_${nx}x${ny}x${nz}_p2p_t${tr}
-        test_distributed_gpu_3d
+        test_distributed_gpu_3d_slab
         ${l}
         --nx=${nx}
         --ny=${ny}
@@ -150,7 +151,7 @@ foreach(case "12,13,10" "12,7,9")
   foreach(tr 0 1)
     add_gpu_distributed_test(
       gpu_dist_3d_slab_L3_${nx}x${ny}x${nz}_all_to_all_t${tr}
-      test_distributed_gpu_3d
+      test_distributed_gpu_3d_slab
       3
       --nx=${nx}
       --ny=${ny}
@@ -161,7 +162,7 @@ foreach(case "12,13,10" "12,7,9")
 endforeach()
 add_gpu_distributed_test(
   gpu_dist_3d_slab_L4_40x37x30_p2p_t0
-  test_distributed_gpu_3d
+  test_distributed_gpu_3d_slab
   4
   --nx=40
   --ny=37
@@ -170,7 +171,7 @@ add_gpu_distributed_test(
   --transposed=0)
 add_gpu_distributed_test(
   gpu_dist_3d_slab_reject_all_to_all_L2
-  test_distributed_gpu_3d
+  test_distributed_gpu_3d_slab
   2
   --nx=8
   --ny=6
@@ -249,7 +250,7 @@ foreach(l 1 2 4)
       --transposed=${tr})
     add_gpu_distributed_test(
       gpu_dist_3d_slab_L${l}_12x13x10_mailbox_t${tr}
-      test_distributed_gpu_3d
+      test_distributed_gpu_3d_slab
       ${l}
       --nx=12
       --ny=13
@@ -293,7 +294,7 @@ add_gpu_distributed_test(
   --sync=1)
 add_gpu_distributed_test(
   gpu_dist_3d_slab_L4_12x13x10_mailbox_sync
-  test_distributed_gpu_3d
+  test_distributed_gpu_3d_slab
   4
   --nx=12
   --ny=13
@@ -390,7 +391,7 @@ add_gpu_all_devices_test(
   --run=mailbox)
 add_gpu_all_devices_test(
   gpu_dist_3d_slab_L2_12x13x10_p2p_alldev
-  test_distributed_gpu_3d
+  test_distributed_gpu_3d_slab
   2
   --nx=12
   --ny=13
@@ -412,7 +413,7 @@ add_gpu_all_devices_test(
   --ny=14 --run=all_to_all)
 add_gpu_all_devices_test(
   gpu_dist_3d_slab_L3_12x13x10_all_to_all_alldev
-  test_distributed_gpu_3d
+  test_distributed_gpu_3d_slab
   3
   --nx=12
   --ny=13
@@ -420,18 +421,19 @@ add_gpu_all_devices_test(
   --run=all_to_all)
 
 # the device-resident API of the 2D class (fft_2d_r2c_device on a buffer of the
-# caller), see the head of test_distributed_gpu_device.cu for the modes. nvcc:
-# the caller's kernels of the stream case
-add_executable(test_distributed_gpu_device test_distributed_gpu_device.cu)
+# caller), see the head of test_distributed_gpu_2d_device.cu for the modes.
+# nvcc: the caller's kernels of the stream case
+add_executable(test_distributed_gpu_2d_device test_distributed_gpu_2d_device.cu)
 target_link_libraries(
-  test_distributed_gpu_device
+  test_distributed_gpu_2d_device
   PRIVATE HPXFFT::hpxfft CUDA::cudart
   PUBLIC HPX::hpx)
-set_target_properties(test_distributed_gpu_device PROPERTIES CUDA_STANDARD 20)
+set_target_properties(test_distributed_gpu_2d_device PROPERTIES CUDA_STANDARD
+                                                                20)
 if(HPXFFT_CUDA_ARCHITECTURES)
   set_target_properties(
-    test_distributed_gpu_device PROPERTIES CUDA_ARCHITECTURES
-                                           "${HPXFFT_CUDA_ARCHITECTURES}")
+    test_distributed_gpu_2d_device PROPERTIES CUDA_ARCHITECTURES
+                                              "${HPXFFT_CUDA_ARCHITECTURES}")
 endif()
 # device API against the host API (bitwise), uneven splits: 40x37 (19 y
 # frequencies), 8x14 (8)
@@ -443,9 +445,8 @@ foreach(l 1 2 4)
     foreach(tr 0 1)
       add_gpu_distributed_test(
         gpu_dev_2d_L${l}_${nx}x${ny}_mailbox_t${tr}_equal
-        test_distributed_gpu_device
+        test_distributed_gpu_2d_device
         ${l}
-        --dim=2d
         --nx=${nx}
         --ny=${ny}
         --run=mailbox
@@ -456,9 +457,8 @@ foreach(l 1 2 4)
   foreach(tr 0 1)
     add_gpu_distributed_test(
       gpu_dev_2d_L${l}_40x37_p2p_t${tr}_equal
-      test_distributed_gpu_device
+      test_distributed_gpu_2d_device
       ${l}
-      --dim=2d
       --nx=40
       --ny=37
       --run=p2p
@@ -467,9 +467,8 @@ foreach(l 1 2 4)
     # a stream of the caller with kernels before and after the transform
     add_gpu_distributed_test(
       gpu_dev_2d_L${l}_40x37_mailbox_t${tr}_stream
-      test_distributed_gpu_device
+      test_distributed_gpu_2d_device
       ${l}
-      --dim=2d
       --nx=40
       --ny=37
       --run=mailbox
@@ -486,9 +485,8 @@ foreach(case "2;mailbox;40" "4;mailbox;40" "2;p2p;40" "4;p2p;40"
   foreach(tr 0 1)
     add_gpu_distributed_test(
       gpu_dev_2d_L${l}_${nx}x37_${run}_t${tr}_reuse
-      test_distributed_gpu_device
+      test_distributed_gpu_2d_device
       ${l}
-      --dim=2d
       --nx=${nx}
       --ny=37
       --run=${run}
@@ -499,9 +497,8 @@ endforeach()
 foreach(tr 0 1)
   add_gpu_distributed_test(
     gpu_dev_2d_L3_12x14_all_to_all_t${tr}_equal
-    test_distributed_gpu_device
+    test_distributed_gpu_2d_device
     3
-    --dim=2d
     --nx=12
     --ny=14
     --run=all_to_all
@@ -517,9 +514,8 @@ foreach(l 1 2)
   foreach(tr 0 1)
     add_gpu_distributed_test(
       gpu_dev_2d_L${l}_2048x2048_mailbox_t${tr}_inplace
-      test_distributed_gpu_device
+      test_distributed_gpu_2d_device
       ${l}
-      --dim=2d
       --nx=2048
       --ny=2048
       --run=mailbox
@@ -533,9 +529,8 @@ endforeach()
 # default stream, so the exchange itself waits for work there
 add_gpu_distributed_test(
   gpu_dev_2d_L1_40x37_mailbox_null_stream
-  test_distributed_gpu_device
+  test_distributed_gpu_2d_device
   1
-  --dim=2d
   --nx=40
   --ny=37
   --run=mailbox
@@ -548,9 +543,8 @@ add_gpu_distributed_test(
 # GPUs, skipped with one)
 add_gpu_distributed_test(
   gpu_dev_2d_L2_40x37_reject_capacity
-  test_distributed_gpu_device
+  test_distributed_gpu_2d_device
   2
-  --dim=2d
   --nx=40
   --ny=37
   --run=mailbox
@@ -559,9 +553,8 @@ add_gpu_distributed_test(
   --expect_what=capacity)
 add_gpu_distributed_test(
   gpu_dev_2d_L2_40x37_reject_managed
-  test_distributed_gpu_device
+  test_distributed_gpu_2d_device
   2
-  --dim=2d
   --nx=40
   --ny=37
   --run=mailbox
@@ -569,9 +562,8 @@ add_gpu_distributed_test(
   --expect_what=managed)
 add_gpu_distributed_test(
   gpu_dev_2d_L2_40x37_reject_wrong_device
-  test_distributed_gpu_device
+  test_distributed_gpu_2d_device
   2
-  --dim=2d
   --nx=40
   --ny=37
   --run=mailbox
@@ -586,9 +578,8 @@ foreach(case "misaligned;aligned" "per_thread_stream;cudaStreamPerThread")
   list(GET case 1 expect)
   add_gpu_distributed_test(
     gpu_dev_2d_L2_40x37_reject_${mode}
-    test_distributed_gpu_device
+    test_distributed_gpu_2d_device
     2
-    --dim=2d
     --nx=40
     --ny=37
     --run=mailbox
@@ -597,9 +588,8 @@ foreach(case "misaligned;aligned" "per_thread_stream;cudaStreamPerThread")
 endforeach()
 add_gpu_distributed_test(
   gpu_dev_2d_L2_40x37_p2p_reject_capacity
-  test_distributed_gpu_device
+  test_distributed_gpu_2d_device
   2
-  --dim=2d
   --nx=40
   --ny=37
   --run=p2p
@@ -610,9 +600,8 @@ add_gpu_distributed_test(
 # localities): rejected by the shape-only initialize on every locality
 add_gpu_distributed_test(
   gpu_dev_2d_L4_8x4_reject_shape
-  test_distributed_gpu_device
+  test_distributed_gpu_2d_device
   4
-  --dim=2d
   --nx=8
   --ny=4
   --run=mailbox
@@ -621,9 +610,8 @@ add_gpu_distributed_test(
 # a transform and an initialize while a transform of the object runs: rejected
 add_gpu_distributed_test(
   gpu_dev_2d_L2_40x37_mailbox_concurrent
-  test_distributed_gpu_device
+  test_distributed_gpu_2d_device
   2
-  --dim=2d
   --nx=40
   --ny=37
   --run=mailbox
@@ -636,9 +624,8 @@ foreach(case "2;1" "4;2")
   list(GET case 1 failing)
   add_gpu_distributed_test(
     gpu_dev_2d_L${l}_40x37_mailbox_fail_after${failing}
-    test_distributed_gpu_device
+    test_distributed_gpu_2d_device
     ${l}
-    --dim=2d
     --nx=40
     --ny=37
     --run=mailbox
@@ -652,9 +639,8 @@ foreach(case "2;0" "4;2")
   list(GET case 1 failing)
   add_gpu_distributed_test(
     gpu_dev_2d_L${l}_40x37_mailbox_reject_one${failing}
-    test_distributed_gpu_device
+    test_distributed_gpu_2d_device
     ${l}
-    --dim=2d
     --nx=40
     --ny=37
     --run=mailbox
@@ -663,24 +649,24 @@ foreach(case "2;0" "4;2")
     --expect_what=capacity)
 endforeach()
 
-# the device-resident API of the 3D classes (fft_3d_r2c_device of slab_gpu and
-# pencil_gpu, --dim=slab | pencil), see the head of
-# test_distributed_gpu_device_3d.cu for the modes
-add_executable(test_distributed_gpu_device_3d test_distributed_gpu_device_3d.cu)
+# the device-resident API of the 3D classes (fft_3d_r2c_device of loop_gpu::slab
+# and loop_gpu::pencil, --dim=slab | pencil), see the head of
+# test_distributed_gpu_3d_device.cu for the modes
+add_executable(test_distributed_gpu_3d_device test_distributed_gpu_3d_device.cu)
 target_link_libraries(
-  test_distributed_gpu_device_3d
+  test_distributed_gpu_3d_device
   PRIVATE HPXFFT::hpxfft CUDA::cudart
   PUBLIC HPX::hpx)
-set_target_properties(test_distributed_gpu_device_3d PROPERTIES CUDA_STANDARD
+set_target_properties(test_distributed_gpu_3d_device PROPERTIES CUDA_STANDARD
                                                                 20)
 if(HPXFFT_CUDA_ARCHITECTURES)
   set_target_properties(
-    test_distributed_gpu_device_3d PROPERTIES CUDA_ARCHITECTURES
+    test_distributed_gpu_3d_device PROPERTIES CUDA_ARCHITECTURES
                                               "${HPXFFT_CUDA_ARCHITECTURES}")
 endif()
 # test name, localities, then the arguments of the program
 function(add_gpu_device_3d_test name localities)
-  add_gpu_distributed_test(${name} test_distributed_gpu_device_3d ${localities}
+  add_gpu_distributed_test(${name} test_distributed_gpu_3d_device ${localities}
                            ${ARGN})
 endfunction()
 # slab: device API against the host API (bitwise), uneven y blocks: 12x13x10,

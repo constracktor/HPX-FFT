@@ -28,8 +28,8 @@ if(HPXFFT_WITH_CUDA)
     src/2D/shared/loop_gpu.cpp
     src/2D/distributed/loop_gpu.cu
     src/3D/shared/loop_gpu.cpp
-    src/3D/distributed/slab_gpu.cu
-    src/3D/distributed/pencil_gpu.cu)
+    src/3D/distributed/loop_slab_gpu.cu
+    src/3D/distributed/loop_pencil_gpu.cu)
 endif()
 
 add_library(hpxfft STATIC ${SOURCE_FILES})

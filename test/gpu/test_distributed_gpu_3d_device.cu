@@ -1,6 +1,6 @@
-// Device-resident API of the 3D distributed GPU classes (fft_3d_r2c_device of slab_gpu and pencil_gpu, --dim=slab |
+// Device-resident API of the 3D distributed GPU classes (fft_3d_r2c_device of loop_gpu::slab and loop_gpu::pencil, --dim=slab |
 // pencil): one case per process invocation on several localities (see run_gpu_localities.sh), selected by --mode, as
-// in test_distributed_gpu_device.cu (2D). Every locality fills its input block (layout()) in a device buffer of its
+// in test_distributed_gpu_2d_device.cu (2D). Every locality fills its input block (layout()) in a device buffer of its
 // own, transforms it and checks its output block against a naive DFT (or the host API). Prints one PASS or FAIL line
 // per locality.
 //   equal        the device API gives the same bits as the host API (null stream: the internal stream)
@@ -188,7 +188,7 @@ void check_layout(
     hpxfft::util::local_layout e;
     e.in_row_len = 2 * dcz;
     e.transposed = transposed;
-    if constexpr (std::is_same_v<F, hpxfft::fft3D::distributed::pencil_gpu>)
+    if constexpr (std::is_same_v<F, hpxfft::fft3D::distributed::loop_gpu::pencil>)
     {
         const std::size_t q = static_cast<std::size_t>(std::sqrt(double(nl)) + 0.5), px = me / q, py = me % q;
         const std::size_t xl = nx / q, yl = ny / q;
@@ -248,7 +248,7 @@ void check_layout(
     }
     e.in_rows = e.in_n0 * e.in_n1;
     e.buffer_doubles = std::max(e.in_rows * e.in_row_len, 2 * e.out_n0 * e.out_n1 * e.out_n2);
-    if constexpr (std::is_same_v<F, hpxfft::fft3D::distributed::pencil_gpu>)
+    if constexpr (std::is_same_v<F, hpxfft::fft3D::distributed::loop_gpu::pencil>)
     {
         // the x pencils (the transposed block) pass through the buffer also for the natural output
         e.buffer_doubles = std::max(e.buffer_doubles, 2 * f.local_y_count() * f.local_z_count() * nx);
@@ -422,7 +422,7 @@ std::string run_case(hpx::program_options::variables_map &vm, bool &ok)
         const long long field = static_cast<long long>(l.in_rows * l.in_row_len * sizeof(double));
         // slab: the exchanged block (y_local, z, x); pencil: the y pencils (x_local, z_local, y)
         long long scratch = 0;
-        if constexpr (std::is_same_v<F, hpxfft::fft3D::distributed::pencil_gpu>)
+        if constexpr (std::is_same_v<F, hpxfft::fft3D::distributed::loop_gpu::pencil>)
         {
             scratch = static_cast<long long>(l.in_n0 * f.local_z_count() * ny * 2 * sizeof(double));
         }
@@ -467,7 +467,7 @@ std::string run_case(hpx::program_options::variables_map &vm, bool &ok)
             cufft::r2c_many fz;
             fz.plan(i(nz), i(l.in_rows), 1, i(2 * dcz), 1, i(dcz), nullptr);
             cufft::c2c_many fy, fx;
-            if constexpr (std::is_same_v<F, hpxfft::fft3D::distributed::pencil_gpu>)
+            if constexpr (std::is_same_v<F, hpxfft::fft3D::distributed::loop_gpu::pencil>)
             {
                 const std::size_t yl = l.in_n1, zl = f.local_z_count();
                 fy.plan(i(ny), i(xl * zl), 1, i(ny), cufft::direction::forward, nullptr);
@@ -715,11 +715,11 @@ int hpx_main(hpx::program_options::variables_map &vm)
     {
         if (dim == "slab")
         {
-            what = run_case<hpxfft::fft3D::distributed::slab_gpu>(vm, ok);
+            what = run_case<hpxfft::fft3D::distributed::loop_gpu::slab>(vm, ok);
         }
         else if (dim == "pencil")
         {
-            what = run_case<hpxfft::fft3D::distributed::pencil_gpu>(vm, ok);
+            what = run_case<hpxfft::fft3D::distributed::loop_gpu::pencil>(vm, ok);
         }
         else
         {
@@ -753,7 +753,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
 int main(int argc, char **argv)
 {
     namespace po = hpx::program_options;
-    po::options_description desc("test_distributed_gpu_device_3d");
+    po::options_description desc("test_distributed_gpu_3d_device");
     desc.add_options()("dim", po::value<std::string>()->default_value("slab"), "slab | pencil")(
         "nx", po::value<std::size_t>()->default_value(12), "x")("ny", po::value<std::size_t>()->default_value(13), "y")(
         "nz", po::value<std::size_t>()->default_value(10), "z (real values per row)")(

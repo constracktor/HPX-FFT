@@ -13,28 +13,28 @@
 // the CUDA stream type (cudaStream_t is CUstream_st *), declared here so that the header needs no CUDA header
 struct CUstream_st;
 
-namespace hpxfft::fft3D::distributed
+namespace hpxfft::fft3D::distributed::loop_gpu
 {
 // Distributed 3D real-to-complex FFT with slab decomposition and one GPU per locality: x is distributed, every locality
 // holds n_x_local x ny x 2 * (nz / 2 + 1) doubles (the layout of the CPU class loop::slab). cuFFT does the transforms
 // in z, y and x, and the GPUs exchange blocks of y as hpx::thrust::device_vector rows. The result is x-distributed like
 // the input, or with set_transposed_output(true) in the layout (y_local, z, x) with y distributed, like the CPU class.
-// Lives in a CUDA translation unit (slab_gpu.cu); this header includes no CUDA or Thrust header.
+// Lives in a CUDA translation unit (loop_slab_gpu.cu); this header includes no CUDA or Thrust header.
 //
 // Host API: initialize with the data, fft_3d_r2c (host in, host out, one transform per initialize).
 // Device-resident API: initialize with the shape, then any number of fft_3d_r2c_device on a device buffer of the
 // caller.
-struct slab_gpu
+struct slab
 {
   public:
     using vector_3d = hpxfft::util::vector_3d<real>;
 
-    slab_gpu();
-    ~slab_gpu();
-    slab_gpu(slab_gpu &&) noexcept;
-    slab_gpu &operator=(slab_gpu &&) noexcept;
-    slab_gpu(const slab_gpu &) = delete;
-    slab_gpu &operator=(const slab_gpu &) = delete;
+    slab();
+    ~slab();
+    slab(slab &&) noexcept;
+    slab &operator=(slab &&) noexcept;
+    slab(const slab &) = delete;
+    slab &operator=(const slab &) = delete;
 
     // COMM_FLAG: "p2p" (default exchange: per-peer channel communicator, blocks are unpacked as they arrive) or
     // "all_to_all" (hpx::collectives::all_to_all with device rows, at least three localities) or "mailbox" (like p2p,
@@ -110,21 +110,21 @@ struct slab_gpu
 // doubles (the layout of the CPU class loop::pencil). cuFFT does the batched transforms in z, y and x, and the GPUs
 // exchange blocks as hpx::thrust::device_vector rows within the two groups of q localities. The result is in the input
 // layout, or with set_transposed_output(true) in (y_local, z_local, x), like the CPU class.
-// Lives in a CUDA translation unit (pencil_gpu.cu). Host API and device-resident API as for slab_gpu.
-struct pencil_gpu
+// Lives in a CUDA translation unit (loop_pencil_gpu.cu). Host API and device-resident API as for slab.
+struct pencil
 {
   public:
     using vector_3d = hpxfft::util::vector_3d<real>;
 
-    pencil_gpu();
-    ~pencil_gpu();
-    pencil_gpu(pencil_gpu &&) noexcept;
-    pencil_gpu &operator=(pencil_gpu &&) noexcept;
-    pencil_gpu(const pencil_gpu &) = delete;
-    pencil_gpu &operator=(const pencil_gpu &) = delete;
+    pencil();
+    ~pencil();
+    pencil(pencil &&) noexcept;
+    pencil &operator=(pencil &&) noexcept;
+    pencil(const pencil &) = delete;
+    pencil &operator=(const pencil &) = delete;
 
     // COMM_FLAG: "p2p", "mailbox" or "all_to_all" (the latter only for q >= 3, i.e. 9 or more localities); see
-    // slab_gpu. The number of
+    // slab. The number of
     // localities must be a square number. Collective.
     void initialize(vector_3d values_vec,
                     const std::string COMM_FLAG,
@@ -150,7 +150,7 @@ struct pencil_gpu
     // which pass through the buffer also for the natural output.
     hpxfft::util::local_layout layout() const;
 
-    // Device-resident forward transform in place on `data`: the contract of slab_gpu::fft_3d_r2c_device (device
+    // Device-resident forward transform in place on `data`: the contract of slab::fft_3d_r2c_device (device
     // memory of the object's device, 16 byte aligned, capacity_doubles >= layout().buffer_doubles, holding the input
     // block of layout(); the result replaces it; nullptr stream: the internal stream; collective, one transform at a
     // time per object, any number per initialize; after a failure initialize again; get_measurement is not updated).
@@ -185,5 +185,5 @@ struct pencil_gpu
     bool transposed_out_ = false;
     bool synchronize_after_upload_ = false;
 };
-}  // namespace hpxfft::fft3D::distributed
+}  // namespace hpxfft::fft3D::distributed::loop_gpu
 #endif  // hpxfft_distributed_loop_gpu_3D_H_INCLUDED

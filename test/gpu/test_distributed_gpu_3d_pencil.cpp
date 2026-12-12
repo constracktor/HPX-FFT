@@ -45,7 +45,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
             device = ndev > 0 ? ndev - 1 - static_cast<int>(me % ndev) : -1;
         }
         const std::size_t xl = nx / q, yl = ny / q, x0 = px * xl, y0 = py * yl;
-        hpxfft::fft3D::distributed::pencil_gpu::vector_3d v(xl, yl, 2 * dcz);
+        hpxfft::fft3D::distributed::loop_gpu::pencil::vector_3d v(xl, yl, 2 * dcz);
         for (std::size_t i = 0; i < xl; ++i)
         {
             for (std::size_t j = 0; j < yl; ++j)
@@ -56,7 +56,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
                 }
             }
         }
-        hpxfft::fft3D::distributed::pencil_gpu f;
+        hpxfft::fft3D::distributed::loop_gpu::pencil f;
         f.set_transposed_output(transposed);
         f.set_synchronize_after_upload(vm["sync"].as<bool>());
         // a rejection is a std::invalid_argument (with --expect_what in its message); any other exception (e.g. a

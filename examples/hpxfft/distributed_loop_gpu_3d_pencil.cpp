@@ -1,4 +1,4 @@
-#include "hpxfft/3D/distributed/loop_gpu.hpp"  // for hpxfft::fft3D::distributed::pencil_gpu
+#include "hpxfft/3D/distributed/loop_gpu.hpp"  // for hpxfft::fft3D::distributed::loop_gpu::pencil
 #include "hpxfft/util/create_dir.hpp"
 #include <cmath>
 #include <fstream>
@@ -28,8 +28,8 @@ int hpx_main(hpx::program_options::variables_map &vm)
         }
         return hpx::finalize();
     }
-    hpxfft::fft3D::distributed::pencil_gpu::vector_3d values(
-        nxl, nyl, 2 * dcz, hpxfft::fft3D::distributed::pencil_gpu::vector_3d::uninitialized);
+    hpxfft::fft3D::distributed::loop_gpu::pencil::vector_3d values(
+        nxl, nyl, 2 * dcz, hpxfft::fft3D::distributed::loop_gpu::pencil::vector_3d::uninitialized);
     for (std::size_t i = 0; i < nxl; ++i)
     {
         for (std::size_t j = 0; j < nyl; ++j)
@@ -40,7 +40,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
             }
         }
     }
-    hpxfft::fft3D::distributed::pencil_gpu fft_computer;
+    hpxfft::fft3D::distributed::loop_gpu::pencil fft_computer;
     fft_computer.set_transposed_output(transposed_out);
     fft_computer.set_synchronize_after_upload(vm["sync"].as<bool>());
     // --repeat > 1: initialize and transform several times in this process (the first transport setup, e.g. the
@@ -54,8 +54,8 @@ int hpx_main(hpx::program_options::variables_map &vm)
     {
         if (iteration > 0)
         {
-            values = hpxfft::fft3D::distributed::pencil_gpu::vector_3d(
-                nxl, nyl, 2 * dcz, hpxfft::fft3D::distributed::pencil_gpu::vector_3d::uninitialized);
+            values = hpxfft::fft3D::distributed::loop_gpu::pencil::vector_3d(
+                nxl, nyl, 2 * dcz, hpxfft::fft3D::distributed::loop_gpu::pencil::vector_3d::uninitialized);
             for (std::size_t i = 0; i < nxl; ++i)
             {
                 for (std::size_t j = 0; j < nyl; ++j)

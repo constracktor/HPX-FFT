@@ -29,7 +29,7 @@ using hpxfft::util::make_row;
 //   exchange: y blocks out, x blocks in
 //   scratch (y_local, dcz, x)  x transform (contiguous); transposed output: out of place into the buffer
 //   exchange back to the buffer (natural output)
-struct hpxfft::fft3D::distributed::slab_gpu::impl
+struct hpxfft::fft3D::distributed::loop_gpu::slab::impl
 {
     // parameters
     std::size_t n_x_local = 0, n_y_local = 0;
@@ -102,27 +102,27 @@ struct hpxfft::fft3D::distributed::slab_gpu::impl
     comm_times run(double2 *buf, cudaStream_t s, bool transposed);
 };
 
-hpxfft::fft3D::distributed::slab_gpu::slab_gpu() :
+hpxfft::fft3D::distributed::loop_gpu::slab::slab() :
     impl_(std::make_unique<impl>())
 { }
 
-hpxfft::fft3D::distributed::slab_gpu::~slab_gpu() = default;
-hpxfft::fft3D::distributed::slab_gpu::slab_gpu(slab_gpu &&) noexcept = default;
-hpxfft::fft3D::distributed::slab_gpu &hpxfft::fft3D::distributed::slab_gpu::operator=(slab_gpu &&) noexcept = default;
+hpxfft::fft3D::distributed::loop_gpu::slab::~slab() = default;
+hpxfft::fft3D::distributed::loop_gpu::slab::slab(slab &&) noexcept = default;
+hpxfft::fft3D::distributed::loop_gpu::slab &hpxfft::fft3D::distributed::loop_gpu::slab::operator=(slab &&) noexcept = default;
 
-std::size_t hpxfft::fft3D::distributed::slab_gpu::local_y_count() const
+std::size_t hpxfft::fft3D::distributed::loop_gpu::slab::local_y_count() const
 {
     hpxfft::util::require_initialized(impl_->initialized, "local_y_count of the 3D GPU slab");
     return impl_->n_y_local;
 }
 
-std::size_t hpxfft::fft3D::distributed::slab_gpu::local_y_offset() const
+std::size_t hpxfft::fft3D::distributed::loop_gpu::slab::local_y_offset() const
 {
     hpxfft::util::require_initialized(impl_->initialized, "local_y_offset of the 3D GPU slab");
     return impl_->y_offsets[impl_->this_locality];
 }
 
-hpxfft::util::local_layout hpxfft::fft3D::distributed::slab_gpu::layout() const
+hpxfft::util::local_layout hpxfft::fft3D::distributed::loop_gpu::slab::layout() const
 {
     const impl &m = *impl_;
     hpxfft::util::require_initialized(m.initialized, "layout of the 3D GPU slab");
@@ -152,14 +152,14 @@ hpxfft::util::local_layout hpxfft::fft3D::distributed::slab_gpu::layout() const
     return l;
 }
 
-hpxfft::real hpxfft::fft3D::distributed::slab_gpu::get_measurement(const std::string &name) const
+hpxfft::real hpxfft::fft3D::distributed::loop_gpu::slab::get_measurement(const std::string &name) const
 {
     return hpxfft::util::get_measurement(impl_->measurements, name);
 }
 
 // Shape, plans, scratch (and with host_buffer the device buffer of the host API for the output `transposed`) and
 // exchange. Collective.
-void hpxfft::fft3D::distributed::slab_gpu::impl::setup(
+void hpxfft::fft3D::distributed::loop_gpu::slab::impl::setup(
     const std::size_t nx_local,
     const std::size_t c_y,
     const std::size_t c_z,
@@ -275,7 +275,7 @@ void hpxfft::fft3D::distributed::slab_gpu::impl::setup(
     }
 }
 
-void hpxfft::fft3D::distributed::slab_gpu::initialize(
+void hpxfft::fft3D::distributed::loop_gpu::slab::initialize(
     vector_3d values_vec,
     const std::string COMM_FLAG,
     const std::string /*PLAN_FLAG*/,
@@ -289,7 +289,7 @@ void hpxfft::fft3D::distributed::slab_gpu::initialize(
     m.initialized = false;
     // reject an unsupported run flag before any collective operation (the flag is the same on all localities)
     hpxfft::util::check_comm_flag(COMM_FLAG, { "p2p", "all_to_all", "mailbox" }, "the 3D GPU slab");
-    const std::string basename_prefix = hpxfft::util::unique_basename_prefix("hpxfft/slab_gpu/");
+    const std::string basename_prefix = hpxfft::util::unique_basename_prefix("hpxfft/slab/");
     m.host_values = std::move(values_vec);
     hpxfft::util::check_equal_local_shape({ m.host_values.n_x(), m.host_values.n_y(), m.host_values.n_z() });
     if (m.host_values.n_z() % 2 != 0)
@@ -313,7 +313,7 @@ void hpxfft::fft3D::distributed::slab_gpu::initialize(
     m.initialized = true;
 }
 
-void hpxfft::fft3D::distributed::slab_gpu::initialize(
+void hpxfft::fft3D::distributed::loop_gpu::slab::initialize(
     const std::size_t nx,
     const std::size_t ny,
     const std::size_t nz,
@@ -327,7 +327,7 @@ void hpxfft::fft3D::distributed::slab_gpu::initialize(
     m.ready = false;
     m.initialized = false;
     hpxfft::util::check_comm_flag(COMM_FLAG, { "p2p", "all_to_all", "mailbox" }, "the 3D GPU slab");
-    const std::string basename_prefix = hpxfft::util::unique_basename_prefix("hpxfft/slab_gpu/");
+    const std::string basename_prefix = hpxfft::util::unique_basename_prefix("hpxfft/slab/");
     // no data of the host API
     m.host_values = vector_3d();
     const std::size_t L = hpx::get_num_localities(hpx::launch::sync);
@@ -345,8 +345,8 @@ void hpxfft::fft3D::distributed::slab_gpu::initialize(
 // The transform on the device: the input block in `buf` (n_x_local x ny padded rows), the result there too;
 // everything on `s` (and the receive streams of the exchange, whose work is done when it returns). The plans are
 // bound to `s`. Returns when all work is queued (suspends in the exchanges); ev_done marks the end on `s`.
-hpxfft::fft3D::distributed::slab_gpu::impl::comm_times
-hpxfft::fft3D::distributed::slab_gpu::impl::run(double2 *const buf, cudaStream_t s, const bool transposed)
+hpxfft::fft3D::distributed::loop_gpu::slab::impl::comm_times
+hpxfft::fft3D::distributed::loop_gpu::slab::impl::run(double2 *const buf, cudaStream_t s, const bool transposed)
 {
     namespace gpu = hpxfft::util::gpu;
     impl &m = *this;
@@ -464,7 +464,7 @@ hpxfft::fft3D::distributed::slab_gpu::impl::run(double2 *const buf, cudaStream_t
     return times;
 }
 
-hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab_gpu::fft_3d_r2c()
+hpxfft::fft3D::distributed::loop_gpu::slab::vector_3d hpxfft::fft3D::distributed::loop_gpu::slab::fft_3d_r2c()
 {
     impl &m = *impl_;
     return hpxfft::util::host_transform(
@@ -485,7 +485,7 @@ hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab
 }
 
 // upload, run, download
-hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab_gpu::host_transform()
+hpxfft::fft3D::distributed::loop_gpu::slab::vector_3d hpxfft::fft3D::distributed::loop_gpu::slab::host_transform()
 {
     impl &m = *impl_;
     const bool transposed = m.transposed_out_at_initialize;
@@ -552,7 +552,7 @@ hpxfft::fft3D::distributed::slab_gpu::vector_3d hpxfft::fft3D::distributed::slab
     return result;
 }
 
-hpx::future<void> hpxfft::fft3D::distributed::slab_gpu::fft_3d_r2c_device(
+hpx::future<void> hpxfft::fft3D::distributed::loop_gpu::slab::fft_3d_r2c_device(
     double *const data, const std::size_t capacity_doubles, CUstream_st *const stream)
 {
     impl &m = *impl_;

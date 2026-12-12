@@ -72,8 +72,8 @@ data layouts and the uneven blocks of the CPU classes:
 - `hpxfft::fft2D::shared::loop_gpu` and `hpxfft::fft3D::shared::loop_gpu`: one GPU, host in/out, and the device
   resident `upload()` / `fft_2d_r2c_device()` / `download()` (3D: `fft_3d_r2c_device()`), asynchronous on the stream of
   the object.
-- `hpxfft::fft2D::distributed::loop_gpu`, `hpxfft::fft3D::distributed::slab_gpu` and
-  `hpxfft::fft3D::distributed::pencil_gpu`: one GPU per locality; `initialize` takes `"mailbox"`, `"p2p"` or `"all_to_all"` as
+- `hpxfft::fft2D::distributed::loop_gpu`, `hpxfft::fft3D::distributed::loop_gpu::slab` and
+  `hpxfft::fft3D::distributed::loop_gpu::pencil`: one GPU per locality; `initialize` takes `"mailbox"`, `"p2p"` or `"all_to_all"` as
   COMM_FLAG (a barrier after the upload, `set_synchronize_after_upload`, is a benchmarking aid), and the transposed output (`set_transposed_output`) skips the exchanges back.
 
 Host copies: the `vector_2d` / `vector_3d` buffers are ordinary (pageable) memory, from which a copy blocks the calling
@@ -82,7 +82,7 @@ worker thread and runs at about half the PCIe bandwidth. The distributed classes
 registration fails the copies stay pageable), and the distributed classes write a non-transposed result into the input
 buffer, whose pages are mapped already. The asynchronous `upload()` / `download()` of the 2D shared loop keep pageable copies.
 
-Device-resident API of the distributed classes (2D `loop_gpu`, 3D `slab_gpu` and `pencil_gpu`): the shape-only
+Device-resident API of the distributed classes (2D `loop_gpu`, 3D `loop_gpu::slab` and `loop_gpu::pencil`): the shape-only
 `initialize(nx, ny, COMM_FLAG, PLAN_FLAG, device)` (3D: `initialize(nx, ny, nz, COMM_FLAG, PLAN_FLAG, device)`) sets up
 the shape, plans, one scratch buffer and the exchange(s), without a buffer for the data; then
 `fft_2d_r2c_device(data, capacity_doubles, stream)` (3D: `fft_3d_r2c_device`) transforms a device buffer of the caller

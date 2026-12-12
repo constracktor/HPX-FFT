@@ -1,4 +1,4 @@
-#include "hpxfft/3D/distributed/loop_gpu.hpp"  // for hpxfft::fft3D::distributed::slab_gpu, pencil_gpu
+#include "hpxfft/3D/distributed/loop_gpu.hpp"  // for hpxfft::fft3D::distributed::loop_gpu::slab, pencil_gpu
 #include "hpxfft/util/create_dir.hpp"
 #include <cmath>
 #include <cuda_runtime.h>
@@ -15,10 +15,10 @@
 // Built twice: slab decomposition (hpxfft_distributed_loop_gpu_3d_slab_device) and, with HPXFFT_EXAMPLE_PENCIL, pencil
 // decomposition (hpxfft_distributed_loop_gpu_3d_pencil_device).
 #ifdef HPXFFT_EXAMPLE_PENCIL
-using fft_class = hpxfft::fft3D::distributed::pencil_gpu;
+using fft_class = hpxfft::fft3D::distributed::loop_gpu::pencil;
 constexpr const char *kName = "pencil";
 #else
-using fft_class = hpxfft::fft3D::distributed::slab_gpu;
+using fft_class = hpxfft::fft3D::distributed::loop_gpu::slab;
 constexpr const char *kName = "slab";
 #endif
 
