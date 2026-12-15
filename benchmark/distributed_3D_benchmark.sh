@@ -115,8 +115,13 @@ fi
 # Loop over HPX-FFT executables
 RUN_SCRIPT="$SCRIPT_DIR/run_hpxfft_pencil_strong_distributed.sh"
 echo "Running executable: $HPXFFT_PENCIL_EXE"
-$RUN_SCRIPT \
-  $HPXFFT_PENCIL_EXE $FFTW_PLAN $START_NODES $END_NODES $BASE_SIZE_PENCIL $COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
+# The pencil runs use 4 localities per node with THREADS / 4 threads each and the scatter_async exchange: faster than one
+# locality per node and the plain scatter (3072^3 on 9 nodes: 4.5 s against 5.7 s). nodes = i^2 gives (2 i)^2 localities.
+# PENCIL_LOCALITIES_PER_NODE=1 and PENCIL_COLLECTIVE=$COLLECTIVE restore the previous setup.
+PENCIL_LOCALITIES_PER_NODE=${PENCIL_LOCALITIES_PER_NODE:-4}
+PENCIL_COLLECTIVE=${PENCIL_COLLECTIVE:-scatter_async}
+LOCALITIES_PER_NODE=$PENCIL_LOCALITIES_PER_NODE $RUN_SCRIPT \
+  $HPXFFT_PENCIL_EXE $FFTW_PLAN $START_NODES $END_NODES $BASE_SIZE_PENCIL $PENCIL_COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
 
 
 if [[ "$REFERENCES" == "1" ]]; then

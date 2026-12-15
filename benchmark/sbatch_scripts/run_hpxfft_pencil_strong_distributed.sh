@@ -7,7 +7,7 @@
 # $3: Starting square number of nodes
 # $4: Stopping square number of nodes
 # $5: Base size
-# $6: HPX collective (scatter/all_to_all)
+# $6: HPX collective (scatter/all_to_all/scatter_async)
 # $7: Number of threads per node
 # $8: Number of runs
 # $9: Partition
@@ -15,10 +15,10 @@
 
 # Log Info
 pwd; hostname; date
-# Interleave the memory pages over the NUMA domains as a safety net: pages that one thread touches first would all sit in
-# one domain (up to 10x slower at large sizes). Disable with NUMA_INTERLEAVE=0.
+# The pencil runs do not interleave the memory pages over the NUMA domains (numactl --interleave=all costs about 6% with
+# LCI and 16% with MPI at 3072^3 on 9 nodes): the examples touch their memory in parallel. Enable it with NUMA_INTERLEAVE=1.
 NUMA=""
-if [[ "${NUMA_INTERLEAVE:-1}" == "1" ]] && command -v numactl >/dev/null 2>&1; then
+if [[ "${NUMA_INTERLEAVE:-0}" == "1" ]] && command -v numactl >/dev/null 2>&1; then
     NUMA="numactl --interleave=all"
 fi
 # FFTW wisdom: with measure/patient/exhaustive the first run of a configuration (example, size, threads, ranks) saves
@@ -37,6 +37,10 @@ THREADS=$7
 LOOP=$8
 PARTITION=$9
 PARCELPORT=${10}
+# The pencil decomposition needs a square number of localities: nodes x LOCALITIES_PER_NODE (default 1, see parcelport.sh)
+# with nodes = i^2 is square for every i if LOCALITIES_PER_NODE is a square (1, 4, 9, ...)
+LPN=${LOCALITIES_PER_NODE:-1}
+case "$LPN" in 1 | 4 | 9 | 16) ;; *) echo "Error: LOCALITIES_PER_NODE=$LPN is not a square number." >&2; exit 1 ;; esac
 # Get run command
 OPTIONS=""
 parcelport_setup "$PARCELPORT" $((NODES_START**2)) $THREADS $PARTITION || exit 1
@@ -46,6 +50,11 @@ EXECUTABLE=$1
 TRANSPOSED_ARG=""
 if [[ "${HPXFFT_TRANSPOSED_OUT:-0}" == "1" ]]; then TRANSPOSED_ARG="--transposed_out=1"; fi
 ARGUMENTS="--nx=$BASE_SIZE --ny=$BASE_SIZE --nz=$BASE_SIZE --plan=$2 --run=$6"
+# MPI parcelport with several localities per node: 2 background progress threads per locality instead of the default
+# (-1) are about 18% faster at 3072^3 on 9 nodes with 4x12 (more than 6 get slower). Override with MPI_BACKGROUND_THREADS.
+if [[ "$PARCELPORT" == "mpi" && "$LPN" -gt 1 ]]; then
+    ARGUMENTS="$ARGUMENTS --hpx:ini=hpx.parcel.mpi.background_threads=${MPI_BACKGROUND_THREADS:-2}"
+fi
 # Strong scaling loop from NODES_START^2 to NODES_STOP^2 nodes
 echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS
 HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS --header=true
