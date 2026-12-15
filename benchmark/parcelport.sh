@@ -1,5 +1,5 @@
 # Sourced by the HPX-FFT benchmark scripts. parcelport_setup <parcelport> <nodes> <threads> <partition> sets
-#   COMMAND      the launcher (one locality per node, $NUMA is added by the caller's script)
+#   COMMAND      the launcher (LOCALITIES_PER_NODE localities per node, default 1; $NUMA is added by the caller's script)
 #   PARCELPORTS  the HPX options that make <parcelport> the only one (and the bootstrap of the job)
 # Parcelports: tcp, mpi, lci (any HPX), lcw (HPX built with HPX_WITH_PARCELPORT_LCW), openshmem, gasnet (HPX with PR 7519
 # and 7655, see "HPX with all six parcelports" in the README: source its env.sh first so that mpirun/oshrun and the
@@ -28,7 +28,17 @@ parcelport_setup() {
     parcelport_check "$pp" || return 1
     case "$pp" in
         tcp | mpi | lci | lcw)
-            COMMAND="srun --mpi=pmix -p $partition -N $nodes -n $nodes -c $threads $NUMA"
+            # LOCALITIES_PER_NODE (default 1): localities per node, each with threads / LOCALITIES_PER_NODE threads
+            local lpn=${LOCALITIES_PER_NODE:-1}
+            if ((lpn < 1 || threads % lpn != 0)); then
+                echo "Error: LOCALITIES_PER_NODE=$lpn must divide the $threads threads per node." >&2
+                return 1
+            fi
+            if ((lpn == 1)); then
+                COMMAND="srun --mpi=pmix -p $partition -N $nodes -n $nodes -c $threads $NUMA"
+            else
+                COMMAND="srun --mpi=pmix -p $partition -N $nodes -n $((nodes * lpn)) --ntasks-per-node=$lpn -c $((threads / lpn)) --cpu-bind=cores $NUMA"
+            fi
             PARCELPORTS="--hpx:ini=hpx.parcel.mpi.enable=0 --hpx:ini=hpx.parcel.tcp.enable=0 --hpx:ini=hpx.parcel.lci.enable=0 --hpx:ini=hpx.parcel.$pp.enable=1"
             # the LCW parcelport is only present in HPX builds with HPX_WITH_PARCELPORT_LCW; "!=" accepts a missing key
             if [[ "$pp" == "lcw" ]]; then
@@ -38,6 +48,10 @@ parcelport_setup() {
             fi
             ;;
         openshmem | gasnet)
+            if [[ "${LOCALITIES_PER_NODE:-1}" != "1" ]]; then
+                echo "Error: LOCALITIES_PER_NODE is only supported by tcp, mpi, lci and lcw." >&2
+                return 1
+            fi
             local alloc="$PARCELPORT_DIR/launch_in_allocation.sh -p $partition -N $nodes -c $threads --"
             # HPXFFT_IN_ALLOCATION=1: the caller already runs inside an allocation of at least $nodes nodes (sbatch job)
             [[ "${HPXFFT_IN_ALLOCATION:-0}" == "1" ]] && alloc=""
