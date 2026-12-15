@@ -152,6 +152,17 @@ if [[ "$REFERENCES" == "1" ]]; then
 
   $RUN_SCRIPT \
     $FFTW_PENCIL_EXE $FFTW_PLAN $START_NODES $END_NODES $BASE_SIZE_PENCIL $THREADS $LOOP $PARTITION
+
+  # heFFT pencil (skipped when heFFT was not built): same node counts, one MPI rank per core. Its runtimes go to the
+  # file of the heFFT slab runs (runtimes_heffte_mpi_3d.txt, ndim = 2).
+  RUN_SCRIPT="$SCRIPT_DIR/run_heffte_pencil_strong_distributed.sh"
+  for EXE in "${HEFFTE_EXECUTABLES[@]}"; do
+    [[ -x "$EXE" ]] || { echo "Skipping $EXE (not built)"; continue; }
+    echo "Running executable: $EXE (pencil)"
+
+    $RUN_SCRIPT \
+      $EXE $FFTW_PLAN $START_NODES $END_NODES $BASE_SIZE_PENCIL $HEFFTE_RANKS_PER_NODE $LOOP $PARTITION
+  done
 fi
 
 ################################################################################

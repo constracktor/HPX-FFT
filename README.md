@@ -323,7 +323,8 @@ Notes on the run scripts:
 
 - The distributed drivers also run the heFFT reference (`heffte_mpi_3d`, `heffte_mpi_2d`) when it was built, with one MPI
   rank per core (`HEFFTE_RANKS_PER_NODE`, default 48) because heFFT is not threaded; `run_heffte_{strong,weak}_distributed.sh`
-  launch it. The 3D example runs as slab (`HEFFTE_NDIM=1`, default) or pencil (`HEFFTE_NDIM=2`). heFFT always plans with
+  launch it. The 3D example runs as slab (`HEFFTE_NDIM=1`, default) in the strong and weak scaling runs; `distributed_3D_benchmark.sh`
+  also runs the pencil (`run_heffte_pencil_strong_distributed.sh`) on 1, 4, 9, 16 nodes, in the same runtime file (`ndim` = 2). heFFT always plans with
   `FFTW_ESTIMATE`, so the plan flag is recorded as `estimate`.
   The reshape algorithm is `HEFFTE_ALGORITHM` (default `p2p_plined`) and `HEFFTE_SAME_LAYOUT=1` adds the final reshape to the
   input layout.
