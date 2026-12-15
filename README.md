@@ -27,10 +27,9 @@ and externals, and adds the HPX recipe in `spack-repo/spack_repo/hpxfft` that is
   `networking` takes any combination of `tcp`, `mpi` and `lci`, or `all` for all three, e.g. `networking=tcp,mpi`.
 - For FFTW we recommend `spack install fftw@3.3.10 +mpi +openmp`
 - For P3DFFT++ we recommend `spack install p3dfft3@develop +fftw +mpi`
-- For the optional [heFFT](https://github.com/icl-utk-edu/heffte) reference build heFFT 2.4.1 with the FFTW of the
-  environment into its own prefix (installing it into a spack environment regenerates the view):
-  `cmake <heffte-src> -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=<prefix> -DHeffte_ENABLE_FFTW=ON -DFFTW_ROOT=$(spack location -i fftw)`,
-  then `make install`.
+- For the optional [heFFT](https://github.com/icl-utk-edu/heffte) reference we recommend
+  `spack install heffte@2.4.1 +fftw` (the FFTW backend is required; add `heffte@2.4.1 +fftw` to the environment of the
+  other packages so that it uses the same FFTW and Open MPI).
 
 The MPI parcelport needs `MPI_THREAD_MULTIPLE`. On InfiniBand machines a default Open MPI build (no UCX, no verbs) sends
 its traffic over IPoIB TCP, which is 3 to 5 times slower than the native InfiniBand path on buran. Use an Open MPI built
@@ -55,7 +54,7 @@ v0.1.0 files (HPX 1.11) and are not used by the scripts.
 HPX master has the TCP, MPI, LCI and (optional) LCW parcelports; the OpenSHMEM (PR 7519) and GASNet (PR 7655) parcelports are
 separate pull requests. A build of HPX with both merged into master and with LCW enabled (`HPX_WITH_PARCELPORT_LCW=ON`,
 `HPX_WITH_FETCH_LCW=ON`; LCW uses its MPI backend here), with GASNet-EX (PAR mode, `-fPIC`, conduits ibv,
-mpi, smp and udp), an Open MPI with OSHMEM over UCX 1.18.1 (`+thread_multiple`), FFTW and P3DFFT++ is installed in
+mpi, smp and udp), an Open MPI with OSHMEM over UCX 1.18.1 (`+thread_multiple`), FFTW, P3DFFT++ and heFFT is installed in
 `/work/alex/git_workspace/hpx-all-parcelports` and linked from `~/hpx_parcelports/hpx-all-parcelports`. Source its
 `env.sh` before the compile scripts; they then use this HPX instead of a spack environment:
 ```
@@ -92,7 +91,8 @@ use the installed library in `install/lib64` (buran, nasrin); elsewhere
 - `compile_fftw_examples.sh`: builds the FFTW reference examples in `examples/fftw/build`.
 - `compile_p3dfft_example.sh`: builds the P3DFFT++ reference example in `examples/p3dfft/build` (needs P3DFFT++).
 - `compile_heffte_examples.sh`: builds the heFFT reference examples in `examples/heffte/build` (needs heFFT with the FFTW
-  backend: `HEFFTE_ROOT=<heFFT prefix>`). Not part of the default build line above: run it when heFFT is installed.
+  backend, found through `CMAKE_PREFIX_PATH` (spack environment or `env.sh`); `HEFFTE_ROOT=<heFFT prefix>` points it to
+  another install). Not part of the default build line above: run it when heFFT is installed.
   The benchmark drivers skip a reference that was not built.
 - `compile_tests.sh`: builds the tests in `test/build`.
 

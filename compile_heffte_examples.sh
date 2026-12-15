@@ -46,6 +46,7 @@ cd examples/heffte
 BUILD_DIR=build
 CMAKE_COMMAND=cmake
 rm -rf $BUILD_DIR && mkdir $BUILD_DIR && cd $BUILD_DIR
-# needs heFFT built with the FFTW backend: HEFFTE_ROOT=<heFFT install prefix> (or Heffte_ROOT / CMAKE_PREFIX_PATH)
+# needs heFFT built with the FFTW backend (spack install heffte@2.4.1 +fftw): found through CMAKE_PREFIX_PATH (spack
+# environment or the env.sh of the HPX stack), or set HEFFTE_ROOT=<heFFT install prefix>
 $CMAKE_COMMAND .. -DCMAKE_BUILD_TYPE=Release ${HEFFTE_ROOT:+-DHeffte_ROOT=$HEFFTE_ROOT}
 make -j
