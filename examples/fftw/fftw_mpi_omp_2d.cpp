@@ -139,9 +139,7 @@ int main(int argc, char *argv[])
 
     ////////////////////////////////////////////////////////////////
     // Warm-up
-    // untimed executes (environment variable FFTW_WARMUP, default 1): the first execute of a plan also sets up the
-    // network connections and touches fresh buffers. The in-place transform overwrites the input, so it is
-    // initialized again before every execute.
+    // untimed warm-up executes (FFTW_WARMUP, default 1); the in-place input is initialized again before each
     int warmup = 1;
     if (const char *w = std::getenv("FFTW_WARMUP"))
     {

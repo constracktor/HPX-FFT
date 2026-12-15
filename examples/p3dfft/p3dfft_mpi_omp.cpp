@@ -67,8 +67,7 @@ int main(int argc, char *argv[])
     // P3DFFT++ setup
     setup();
 
-    // Scope all P3DFFT objects (ProcGrid/DataGrid/transform3D) so their
-    // destructors, which call MPI_Comm_free, run before MPI_Finalize().
+    // scope: the P3DFFT objects are destroyed before MPI_Finalize()
     {
         // Forward (real-to-complex) transform type
         int type_ids_f[3] = { R2CFFT_D, CFFT_FORWARD_D, CFFT_FORWARD_D };
@@ -125,7 +124,7 @@ int main(int argc, char *argv[])
         long int size_in = (long int) sdims1[0] * sdims1[1] * sdims1[2];
         long int size_out = (long int) sdims2[0] * sdims2[1] * sdims2[2];
 
-        // allocated without zero-filling; the pages are touched by the threads below and by P3DFFT
+        // no zero-filling: the threads below first-touch the pages
         std::vector<double, first_touch::default_init_allocator<double>> input(size_in);
         std::vector<double, first_touch::default_init_allocator<double>> output_storage(2 * std::size_t(size_out));
         complex_double *output = reinterpret_cast<complex_double *>(output_storage.data());
@@ -163,8 +162,7 @@ int main(int argc, char *argv[])
 
         ////////////////////////////////////////////////////////////////
         // Warm-up
-        // untimed executes (environment variable FFTW_WARMUP, default 1): the first execute also sets up the network
-        // connections and touches fresh buffers. The transform is out of place, the input stays valid.
+        // untimed warm-up executes (FFTW_WARMUP, default 1)
         int warmup = 1;
         if (const char *w = std::getenv("FFTW_WARMUP"))
         {

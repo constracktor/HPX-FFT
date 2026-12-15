@@ -1,26 +1,9 @@
-// heFFT (https://github.com/icl-utk-edu/heffte) reference: distributed 2D real-to-complex FFT with the FFTW backend.
-//
-// Same problem as fftw_mpi_omp_2d: N_X x N_Y real values, N_Y is the contiguous dimension and is halved by the R2C
-// transform, every row is initialized with 0, 1, ..., N_Y - 1.
-//
-// heFFT has no separate 2D class: heffte::fft2d_r2c is an alias of fft3d_r2c and heffte::box2d an alias of box3d,
-// a 2D problem is a 3D box with one dimension of size 1 (heFFT index 0 = Y (contiguous), 1 = X, 2 = size 1,
-// r2c_direction 0).
-//
-// Decomposition: slab, as fftw_mpi_omp_2d. The input is split over X (a block of rows per rank), the output over Y.
-//
-// Threading: heFFT itself is not multithreaded on the CPU. Its packing, unpacking, the real-to-complex copies and
-// the MPI reshapes run on one thread per rank. heFFT links libfftw3_omp but never calls fftw_init_threads(), so this
-// example calls fftw_init_threads() and fftw_plan_with_nthreads(threads) before heFFT creates its FFTW plans: then
-// only the batched 1D FFTs of FFTW use `threads` OpenMP threads. For a fair comparison run heFFT as it is designed,
-// with one rank per core and threads = 1 (e.g. 48 ranks per buran node). n_threads in the runtime file is the
-// number of FFTW threads per rank.
-//
-// Planning: heFFT 2.4 creates all its FFTW plans with FFTW_ESTIMATE (hard coded in heffte_backend_fftw.h) and has
-// no option for measure/patient/exhaustive, so the plan argument cannot be mapped. Any other value than estimate
-// prints a note and the runtime file records the plan that is really used, "estimate". FFTW wisdom is not used,
-// because estimate does not measure. heFFT creates its FFTW plans lazily in the first forward() call, so the
-// reported planning time is the fft2d_r2c constructor plus one warm-up forward().
+// heFFT (https://github.com/icl-utk-edu/heffte) reference: distributed 2D real-to-complex FFT, FFTW backend.
+// Same problem as fftw_mpi_omp_2d (N_Y contiguous and halved by R2C); slab decomposition (input split over X, output
+// over Y). heFFT has no 2D class: the problem is a 3D box with one dimension of size 1.
+// heFFT is not threaded on the CPU: run one rank per core with threads = 1. `threads` is the number of FFTW threads per
+// rank (the 1D FFTs only). heFFT always plans with FFTW_ESTIMATE, so other plan values only print a note; the planning
+// time includes one warm-up forward() because heFFT creates its FFTW plans lazily.
 #include "fftw3.h"
 #include "first_touch.hpp"
 #include "heffte.h"
@@ -126,7 +109,7 @@ int main(int argc, char *argv[])
         MPI_Barrier(comm);
         auto start_plan_r2c = t.now();
         heffte::fft2d_r2c<heffte::backend::fftw> fft(inbox, outbox, 0, comm, options);
-        // allocated without zero-filling; the pages are touched by the threads below and by heFFT
+        // no zero-filling: the threads below first-touch the pages
         std::vector<real, first_touch::default_init_allocator<real>> input(fft.size_inbox());
         std::vector<std::complex<real>, first_touch::default_init_allocator<std::complex<real>>> output(
             fft.size_outbox());

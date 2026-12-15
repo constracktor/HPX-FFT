@@ -5,8 +5,7 @@
 #include <hpx/algorithm.hpp>
 #include <hpx/execution.hpp>
 
-// zero a freshly allocated (uninitialized) vector with all worker threads of the locality instead of the single
-// threaded constructor loop; the pages are first touched by the threads that later use them
+// zero an uninitialized vector with all worker threads, so each page is first touched by the thread that uses it
 template <typename Vec>
 void zero_in_parallel(Vec &v, std::size_t n_rows)
 {

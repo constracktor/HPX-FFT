@@ -1,26 +1,9 @@
-// heFFT (https://github.com/icl-utk-edu/heffte) reference: distributed 3D real-to-complex FFT with the FFTW backend.
-//
-// Same problem as fftw_mpi_omp_3d: N_X x N_Y x N_Z real values, N_Z is the contiguous dimension and is halved by the
-// R2C transform (heFFT index 0 = Z, 1 = Y, 2 = X, r2c_direction 0), every row is initialized with 0, 1, ..., N_Z - 1.
-//
-// Decomposition (ndim, optional 7th argument, default 2):
-//  - ndim 1, slab:   input split over X (one X slab per rank, as fftw_mpi_omp_3d), output split over Y,
-//                    heFFT is told to use slabs for its internal reshapes (plan_options::use_pencils = false).
-//  - ndim 2, pencil: p1 x p2 grid from MPI_Dims_create with p1 <= p2 (as p3dfft_mpi_omp); input Z pencils split
-//                    over Y (p1) and X (p2), output X pencils split over Z (p1) and Y (p2).
-//
-// Threading: heFFT itself is not multithreaded on the CPU. Its packing, unpacking, the real-to-complex copies and
-// the MPI reshapes run on one thread per rank. heFFT links libfftw3_omp but never calls fftw_init_threads(), so this
-// example calls fftw_init_threads() and fftw_plan_with_nthreads(threads) before heFFT creates its FFTW plans: then
-// only the batched 1D FFTs of FFTW use `threads` OpenMP threads. For a fair comparison run heFFT as it is designed,
-// with one rank per core and threads = 1 (e.g. 48 ranks per buran node). n_threads in the runtime file is the
-// number of FFTW threads per rank.
-//
-// Planning: heFFT 2.4 creates all its FFTW plans with FFTW_ESTIMATE (hard coded in heffte_backend_fftw.h) and has
-// no option for measure/patient/exhaustive, so the plan argument cannot be mapped. Any other value than estimate
-// prints a note and the runtime file records the plan that is really used, "estimate". FFTW wisdom is not used,
-// because estimate does not measure. heFFT creates its FFTW plans lazily in the first forward() call, so the
-// reported planning time is the fft3d_r2c constructor plus one warm-up forward().
+// heFFT (https://github.com/icl-utk-edu/heffte) reference: distributed 3D real-to-complex FFT, FFTW backend.
+// Same problem as fftw_mpi_omp_3d (N_Z contiguous and halved by R2C; heFFT index 0 = Z, 1 = Y, 2 = X).
+// ndim (7th argument, default 2): 1 = slab (input split over X, output over Y), 2 = pencil (p1 x p2 grid, p1 <= p2).
+// heFFT is not threaded on the CPU: run one rank per core with threads = 1. `threads` is the number of FFTW threads per
+// rank (the 1D FFTs only). heFFT always plans with FFTW_ESTIMATE, so other plan values only print a note; the planning
+// time includes one warm-up forward() because heFFT creates its FFTW plans lazily.
 #include "fftw3.h"
 #include "first_touch.hpp"
 #include "heffte.h"
@@ -145,7 +128,7 @@ int main(int argc, char *argv[])
         MPI_Barrier(comm);
         auto start_plan_r2c = t.now();
         heffte::fft3d_r2c<heffte::backend::fftw> fft(inbox, outbox, 0, comm, options);
-        // allocated without zero-filling; the pages are touched by the threads below and by heFFT
+        // no zero-filling: the threads below first-touch the pages
         std::vector<real, first_touch::default_init_allocator<real>> input(fft.size_inbox());
         std::vector<std::complex<real>, first_touch::default_init_allocator<std::complex<real>>> output(
             fft.size_outbox());

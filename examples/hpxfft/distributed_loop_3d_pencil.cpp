@@ -96,8 +96,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
         std::cout << "No FFTW wisdom imported from " << wisdom_file << "\n";
     }
     hpx::distributed::barrier("starting Barrier").wait();
-    // untimed warm-up transforms (--warmup, default 1): the first exchange of a process also sets up the network
-    // connections, and with the buffer pool (HPXFFT_BUFFER_POOL) later exchanges reuse the memory of this one
+    // untimed warm-up transforms (--warmup, default 1)
     for (int w = 0; w < warmup; ++w)
     {
         hpxfft::fft3D::distributed::vector_3d warm_vec(

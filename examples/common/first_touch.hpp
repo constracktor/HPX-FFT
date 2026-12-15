@@ -1,7 +1,6 @@
 #pragma once
-// Allocation without zero-filling and a first touch of the pages by the threads that transform them.
-// A std::vector<double> zero-fills its buffer from one thread, so all pages end up in one NUMA domain and every
-// thread of the transform reads through the memory controllers of that domain (up to 10x slower at large sizes).
+// Allocation without zero-filling and a first touch of the pages by the transforming threads: a single threaded
+// zero-fill puts all pages in one NUMA domain (up to 10x slower at large sizes).
 #include <cstddef>
 #include <memory>
 #include <new>

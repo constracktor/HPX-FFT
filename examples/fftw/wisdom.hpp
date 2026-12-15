@@ -1,6 +1,5 @@
 #pragma once
-// FFTW wisdom for the FFTW reference examples: planning with measure, patient or exhaustive is slow, wisdom stores
-// what the planner learned so that later runs of the same problem plan almost instantly and use the same plans.
+// FFTW wisdom: later runs of the same problem reuse the plans of measure, patient or exhaustive planning.
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -13,9 +12,9 @@
 
 namespace fftw_wisdom
 {
-// Wisdom file of one benchmark configuration. Returns explicit_path if it is not empty. Otherwise, if the environment
-// variable FFTW_WISDOM_DIR is set and plan is not "estimate" (estimate does not measure, so wisdom adds nothing),
-// returns <FFTW_WISDOM_DIR>/<tag>_<plan>_<dims joined by x>_n<n_ranks>_t<n_threads>.wis, else "" (no wisdom).
+// Wisdom file of one configuration: explicit_path if given, else
+// <FFTW_WISDOM_DIR>/<tag>_<plan>_<dims>_n<ranks>_t<threads>.wis if FFTW_WISDOM_DIR is set and plan is not "estimate",
+// else "" (no wisdom).
 inline std::string file_name(const std::string &explicit_path,
                              const std::string &tag,
                              const std::string &plan,
