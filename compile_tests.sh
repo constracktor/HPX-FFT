@@ -6,7 +6,11 @@ cd "${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}" || exit 
 ################################################################################
 # Config
 ################################################################################
-if command -v spack &> /dev/null; then
+if [[ -n "${HPX_ALL_PARCELPORTS_ROOT:-}" ]]; then
+    # HPX with the TCP, MPI, LCI, OpenSHMEM and GASNet parcelports and its dependencies (source its env.sh first)
+    echo "Using HPX and the dependencies from ${HPX_ALL_PARCELPORTS_ROOT}"
+    module load gcc/14.2.0
+elif command -v spack &> /dev/null; then
     echo "Spack command found, checking for environments..."
 
     # Get current hostname

@@ -7,4 +7,4 @@
 #SBATCH --cpus-per-task=24
 
 #                                                  threads N_X N_Y N_Z ndim header
-srun --mpi=pmix ./examples/fftw/build/p3dfft_mpi_omp 4      512 512 512 2    1
+srun --mpi=pmix ./examples/p3dfft/build/p3dfft_mpi_omp 4      512 512 512 2    1

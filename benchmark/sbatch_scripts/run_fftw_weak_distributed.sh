@@ -37,9 +37,11 @@ PARTITION=$8
 # Get run command
 COMMAND="srun --mpi=pmix -p $PARTITION -N $((2**POW_START)) -n $((2**POW_START)) -c $THREADS $NUMA"
 EXECUTABLE=$1
-ARGUMENTS="$BASE_SIZE $BASE_SIZE $2"
+# the size of the first node count is BASE_SIZE times its number of nodes (1 when starting at 2^0)
+START_NODES_COUNT=$((2**POW_START))
+ARGUMENTS="$((BASE_SIZE*START_NODES_COUNT)) $((BASE_SIZE*START_NODES_COUNT)) $2"
 if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
-    ARGUMENTS="$BASE_SIZE $BASE_SIZE $BASE_SIZE $2"
+    ARGUMENTS="$((BASE_SIZE*START_NODES_COUNT)) $BASE_SIZE $BASE_SIZE $2"
 fi
 # Weak scaling loop from 2^pow_start to 2^pow_stop nodes
 echo 'Submiting:' $COMMAND $THREADS $EXECUTABLE $ARGUMENTS

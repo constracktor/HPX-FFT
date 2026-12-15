@@ -3,7 +3,7 @@
 # Runs one benchmark after the other in the foreground (each step is an srun from this shell, not an sbatch job):
 # start it in tmux/screen or with nohup, it takes hours.
 # $1: Collective (scatter/all_to_all)
-# $2: HPX Parcelport (tcp/mpi/lci)
+# $2: HPX Parcelport (tcp/mpi/lci/lcw/openshmem/gasnet)
 ################################################################################
 # Config
 ################################################################################
@@ -41,9 +41,12 @@ PARCELPORT=$2
 # Check if COLLECITVE was provided
 if [ -z "$PARCELPORT" ]; then
     echo "Error: Parcelport parameter not set."
-    echo "Usage: message_benchmark.sh scatter/all_to_all tcp/mpi/lci"
+    echo "Usage: message_benchmark.sh scatter/all_to_all tcp/mpi/lci/lcw/openshmem/gasnet"
     exit 1
 fi
+# Check that it is one of the known parcelports (openshmem and gasnet need the HPX with all parcelports, see README)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/parcelport.sh"
+parcelport_check "$PARCELPORT" || exit 1
 ################################################################################
 # Run benchmarks
 ################################################################################

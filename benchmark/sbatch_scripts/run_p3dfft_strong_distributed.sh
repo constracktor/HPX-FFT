@@ -13,10 +13,10 @@
 
 # Log Info
 pwd; hostname; date
-# Interleave the memory pages over the NUMA domains as a safety net: pages that one thread touches first would all sit in
-# one domain (up to 10x slower at large sizes). Disable with NUMA_INTERLEAVE=0.
+# The pencil runs do not interleave the memory pages over the NUMA domains (numactl --interleave=all costs about 6% with
+# LCI and 16% with MPI at 3072^3 on 9 nodes): the examples touch their memory in parallel. Enable it with NUMA_INTERLEAVE=1.
 NUMA=""
-if [[ "${NUMA_INTERLEAVE:-1}" == "1" ]] && command -v numactl >/dev/null 2>&1; then
+if [[ "${NUMA_INTERLEAVE:-0}" == "1" ]] && command -v numactl >/dev/null 2>&1; then
     NUMA="numactl --interleave=all"
 fi
 # Pin OpenMP threads to cores (inside the CPUs Slurm gives each task)

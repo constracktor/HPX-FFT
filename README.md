@@ -50,6 +50,35 @@ use HPX 2.0.0 (`cxxstd=20`) with GCC 14.2.0 and `networking=all`, so both can ru
 nasrin and CI environments are maintained; `hpxfft_x86_epyc.yaml` and `hpxfft_arm_ookami.yaml` are the unchanged
 v0.1.0 files (HPX 1.11) and are not used by the scripts.
 
+### HPX with all six parcelports (LCW, OpenSHMEM and GASNet)
+
+HPX master has the TCP, MPI, LCI and (optional) LCW parcelports; the OpenSHMEM (PR 7519) and GASNet (PR 7655) parcelports are
+separate pull requests. A build of HPX with both merged into master and with LCW enabled (`HPX_WITH_PARCELPORT_LCW=ON`,
+`HPX_WITH_FETCH_LCW=ON`; LCW uses its MPI backend here), with GASNet-EX (PAR mode, `-fPIC`, conduits ibv,
+mpi, smp and udp), an Open MPI with OSHMEM over UCX 1.18.1 (`+thread_multiple`), FFTW and P3DFFT++ is installed in
+`/work/alex/git_workspace/hpx-all-parcelports` and linked from `~/hpx_parcelports/hpx-all-parcelports`. Source its
+`env.sh` before the compile scripts; they then use this HPX instead of a spack environment:
+```
+source ~/hpx_parcelports/hpx-all-parcelports/env.sh
+./compile.sh && ./compile_hpxfft_examples.sh && ./compile_fftw_examples.sh && ./compile_p3dfft_example.sh && ./compile_tests.sh
+```
+`env.sh` sets `HPX_DIR`, `PKG_CONFIG_PATH` (HPX's CMake config finds GASNet-EX and OpenSHMEM again through pkg-config),
+`CMAKE_PREFIX_PATH`, `PATH` and `LD_LIBRARY_PATH`. Every run enables one parcelport as the bootstrap and switches the
+others off (`ini` below is the same set of options as for the MPI parcelport):
+```
+ini() { for p in tcp mpi lci lcw openshmem gasnet; do [ $p = $1 ] && echo -n "--hpx:ini=hpx.parcel.$p.enable=1 --hpx:ini=hpx.parcel.$p.priority=1000 " || echo -n "--hpx:ini=hpx.parcel.$p.enable!=0 "; done; echo "--hpx:ini=hpx.parcel.bootstrap=$1 --hpx:ini=hpx.max_idle_loop_count=0"; }
+srun --mpi=pmix -N2 -n2 ./app $(ini tcp)    # also mpi, lci and lcw
+oshrun -n 2 --map-by ppr:1:node --bind-to none --mca osc ucx -x SMA_SYMMETRIC_SIZE=1G -x LD_LIBRARY_PATH ./app $(ini openshmem) --hpx:ignore-batch-env
+GASNET_IBV_SPAWNER=mpi GASNET_PHYSMEM_MAX='167 GB' mpirun -n 2 --map-by ppr:1:node --bind-to none -x GASNET_IBV_SPAWNER -x GASNET_PHYSMEM_MAX -x LD_LIBRARY_PATH ./app $(ini gasnet) --hpx:ignore-batch-env
+```
+The OpenSHMEM parcelport of PR 7519 initializes OpenSHMEM in every process of a build that contains it, which hangs
+plain TCP runs with more than one locality (also the HPX-FFT test launcher); this HPX starts it only when it is enabled
+and bootstraps the job (`hpx.parcel.bootstrap=openshmem`, like the GASNet parcelport), and `hpxrun.py -p openshmem` sets
+that. A distributed hello world over each of the six parcelports on two buran nodes passes with these commands
+(`hpx-all-parcelports/smoke`; LCW was checked with the same `srun` line as MPI). Do not pass `--mca sshmem_base_start_address 0` (which `hpxrun.py -r oshrun` adds) to this
+Open MPI: SHMEM initialization fails with it. `GASNET_PHYSMEM_MAX` avoids a 30 second probe of the pinnable memory at
+start-up.
+
 ## How to Compile HPX-FFT
 
 We provide simple compilation scripts. On known machines (buran and nasrin) they load GCC 14.2.0 and
@@ -60,8 +89,11 @@ use the installed library in `install/lib64` (buran, nasrin); elsewhere
 
 - `compile.sh`: builds the library in `build/` and installs it to `install/`.
 - `compile_hpxfft_examples.sh`: builds the HPX-FFT examples in `examples/hpxfft/build` against `install/`.
-- `compile_fftw_examples.sh`: builds the FFTW and P3DFFT++ reference examples in `examples/fftw/build`, and the heFFT
-  example if `HEFFTE_ROOT=<heFFT prefix>` is set (P3DFFT++ and heFFT are skipped if not found).
+- `compile_fftw_examples.sh`: builds the FFTW reference examples in `examples/fftw/build`.
+- `compile_p3dfft_example.sh`: builds the P3DFFT++ reference example in `examples/p3dfft/build` (needs P3DFFT++).
+- `compile_heffte_examples.sh`: builds the heFFT reference examples in `examples/heffte/build` (needs heFFT with the FFTW
+  backend: `HEFFTE_ROOT=<heFFT prefix>`). Not part of the default build line above: run it when heFFT is installed.
+  The benchmark drivers skip a reference that was not built.
 - `compile_tests.sh`: builds the tests in `test/build`.
 
 Submitted with `sbatch`, the scripts write their logs to the submit directory (`output_compile*_<jobid>.log` and
@@ -73,7 +105,9 @@ The size of the real input is `nx x ny x nz` (3D) or `nx x ny` (2D); even and od
 
 Distributed runs split the input into equal blocks of rows in x (slab and 2D) or blocks in x and y (pencil, on a square number of localities). Every locality passes its block; the blocks must have the same shape on all localities, which is checked during initialization. The dimensions that are redistributed during the computation (y for slab and 2D, z for pencil) are split into blocks of `n / L` entries, where the first `n % L` blocks hold one more, so no divisibility is required. With `set_transposed_output(true)` the result stays in this distribution; `local_y_count()` and `local_y_offset()` (slab, 2D) or `local_z_count()` and `local_z_offset()` (pencil) give the block of the locality; for the pencil, whose transposed output has the layout `(y_local, z_local, x)`, `local_y_count()` and `local_y_offset()` give its y block (the block of its position in x, not the y block of its input). The sizes must provide at least one entry per locality in the redistributed dimension (`ny` for slab, `ny / 2 + 1` for 2D, `nz / 2 + 1` for pencil). The distributed 2D `agas` component is the exception: it derives `ny` from the row length (so `ny` must be even) and needs `ny / 2 + 1` divisible by the number of localities. The distributed examples split `nx` (and for the pencil `ny`) evenly and exit with a message if it is not divisible by the number of localities (by `P` for the pencil on `P x P` localities).
 
-In the 2D `loop`, the 3D slab and the 3D pencil the split of a block for the communication runs inside the FFT tasks of the block, so its time is part of the `*_fftw` measurements and `first_split` and `second_split` (for the pencil also `third_split`) stay near zero. Only the last split of the pencil without transposed output (`fourth_split`) is a separate loop.
+In the 2D `loop`, the 3D slab and the 3D pencil the split of a block for the communication runs inside the FFT tasks of the block, so its time is part of the `*_fftw` measurements and `first_split` and `second_split` (for the pencil also `third_split`) stay near zero. Only the last split of the pencil without transposed output (`fourth_split`) is a separate loop. The 3D slab also runs the first FFT, the permute and the second FFT of an x-slice in one task, so there `first_fftw` holds all three and `first_permute` and `second_fftw` are zero.
+
+The exchange blocks are large, and freshly allocated memory has to be registered with the network layer for every exchange (about 1.2 ms per 67 MB block with touched pages, 6 ms without). `vector_2d` and `vector_3d` therefore keep freed buffers of at least 1 MiB in a pool and reuse them, which keeps the pages mapped and lets a registration cache hit (`HPXFFT_BUFFER_POOL=0` switches the pool off, `hpxfft::util::release_buffer_pool()` frees the kept memory). The loop examples run `--warmup` untimed transforms (default 1) before the timed one: the first exchange of a process sets up the network connections and fills the pool, so the timed transform reuses the memory. `--warmup=0` measures the cold first transform. With LCI built with `LCI_USE_REG_CACHE=ON` the registration cache is on by default (`LCI_ATTR_USE_REG_CACHE=0` switches it off). On 4 nodes (512^3 slab) the exchange dropped from 31 ms to 22 ms with the pool and to 19 ms with the pool and the cache; the cache alone, without the pool, is slower.
 
 Every object computes one transform per `initialize`: the transform moves the data out of the object and returns it
 as the result. To transform new data, call `initialize` again (with the new block) before the next transform. All
@@ -210,9 +244,10 @@ machines or FFTW builds apart: it is only valid for the build and machine type i
 
 ### FFTW
 
-The reference executables in `examples/fftw/build` are `fftw_omp_*`, `fftw_threads_*` (shared) and
-`fftw_mpi_omp_*`, `fftw_mpi_threads_*` (distributed), each for `2d` and `3d`, plus `p3dfft_mpi_omp` (P3DFFT++, 3D)
-and `heffte_mpi_2d`, `heffte_mpi_3d` (heFFT).
+The FFTW executables in `examples/fftw/build` are `fftw_omp_*`, `fftw_threads_*` (shared) and
+`fftw_mpi_omp_*`, `fftw_mpi_threads_*` (distributed), each for `2d` and `3d`. `p3dfft_mpi_omp` (P3DFFT++, 3D) is built in
+`examples/p3dfft/build` and `heffte_mpi_2d`, `heffte_mpi_3d` (heFFT) in `examples/heffte/build`. The headers they share
+(`first_touch.hpp`) are in `examples/common`.
 The `threads` variants take the same arguments as the `omp` variants.
 
 Shared examples:
@@ -276,10 +311,10 @@ and write the runtimes to `<shared|distributed|message>_benchmark_on_<partition>
 
 - `shared_3D_benchmark.sh estimate/measure`: strong, weak and problem size scaling of the 3D shared examples (and
   the slab example on one locality) against `fftw_{omp,threads,mpi_omp,mpi_threads}_3d`.
-- `distributed_3D_benchmark.sh estimate/measure <run> tcp/mpi/lci`: strong scaling of slab (1 to 16 nodes) and pencil
+- `distributed_3D_benchmark.sh estimate/measure <run> <parcelport>`: strong scaling of slab (1 to 16 nodes) and pencil
   (1, 4, 9, 16 nodes) against FFTW MPI and P3DFFT++, weak scaling of slab against FFTW MPI; `<run>` is passed as
   `--run`.
-- `message_3D_benchmark.sh <run> tcp/mpi/lci`: message size scaling of the slab example on two nodes.
+- `message_3D_benchmark.sh <run> <parcelport>`: message size scaling of the slab example on two nodes.
 - `shared_benchmark.sh`, `distributed_benchmark.sh`, `message_benchmark.sh`: the 2D counterparts (same arguments)
   with the `*_2d` examples. The 2D agas component needs an even `ny` with `ny / 2 + 1` divisible by the number of
   localities, so the run scripts use `ny = size - 2` (and `nx = size`) for `hpxfft_distributed_agas_2d`.
@@ -292,6 +327,19 @@ Notes on the run scripts:
   `FFTW_ESTIMATE`, so the plan flag is recorded as `estimate`.
   The reshape algorithm is `HEFFTE_ALGORITHM` (default `p2p_plined`) and `HEFFTE_SAME_LAYOUT=1` adds the final reshape to the
   input layout.
+- `<parcelport>` is `tcp`, `mpi`, `lci`, `lcw`, `openshmem` or `gasnet`. `benchmark/parcelport.sh` builds the launcher and the HPX
+  options for it: `srun --mpi=pmix` for the first four, as before; `oshrun` (OpenSHMEM) and `mpirun` (GASNet-EX ibv)
+  for the others, each run inside its own `sbatch --wait` allocation (`benchmark/launch_in_allocation.sh`) because
+  Open MPI has to start on the allocated nodes. `lcw` needs an HPX built with `HPX_WITH_PARCELPORT_LCW=ON`; `openshmem` and `gasnet` need the HPX with PR 7519 and 7655 and the
+  examples built against it: source its `env.sh` (see above) before the benchmark script. `SMA_SYMMETRIC_SIZE` (default
+  1G) and `GASNET_PHYSMEM_MAX` (default 167 GB) override the OpenSHMEM symmetric heap and the GASNet memory limit.
+- `distributed_3D_benchmark.sh` runs 1 to 16 nodes (slab) and 1, 4, 9, 16 nodes (pencil). `NODES_POW` (default 4, slab
+  up to 2^`NODES_POW` nodes) and `END_NODES` (pencil up to `END_NODES`^2 nodes) change that; `RESULT_DIR` sets the result
+  directory (the runtime files do not name the parcelport, so use one directory per parcelport) and `REFERENCES=0`
+  skips the FFTW MPI, P3DFFT++ and heFFT runs, which do not depend on the parcelport.
+  `distributed_benchmark.sh` (2D) takes `NODES_POW`, `START_NODES_POW`, `RESULT_DIR` and `REFERENCES` in the same way.
+  `START_NODES_POW=NODES_POW` runs a single node count (e.g. 16 nodes). With `HPXFFT_IN_ALLOCATION=1` the drivers run inside a
+  buran `sbatch` job (`-N16 --ntasks-per-node=1 -c 48`) instead of from the login node.
 - The FFTW and P3DFFT++ scripts pin the OpenMP threads (`OMP_PROC_BIND=close`, `OMP_PLACES=cores`) inside the CPUs that
   Slurm gives each task.
 - The HPX size runs pass `--hpx:ini=hpx.stacks.use_guard_pages=0`: every HPX thread stack with a guard page needs two
@@ -301,7 +349,7 @@ Notes on the run scripts:
   65536 x 65536 2D transform is then up to 10x slower (HPX-FFT loop: 32 s instead of 2.8 s on a node with 8 NUMA
   domains). The HPX-FFT working buffers are therefore allocated uninitialized and placed by the parallel transposes
   (the shared `loop` variants work in place and need none), the HPX-FFT examples fill their input in parallel, and the FFTW and P3DFFT++ examples do the same
-  (`examples/fftw/first_touch.hpp`). Your own code should create the input with `vector_2d::uninitialized` /
+  (`examples/common/first_touch.hpp`). Your own code should create the input with `vector_2d::uninitialized` /
   `vector_3d::uninitialized` and fill it in parallel. As a safety net the run scripts start every program with
   `numactl --interleave=all` (if `numactl` exists; disable with `NUMA_INTERLEAVE=0`).
 - The shared variants (2D and 3D loop, sync, opt, naive and agas) do not transpose: after the r2c transforms of the

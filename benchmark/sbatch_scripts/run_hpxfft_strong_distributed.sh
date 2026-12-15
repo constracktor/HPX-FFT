@@ -10,7 +10,7 @@
 # $7: Number of threads per node
 # $8: Number of runs
 # $9: Partition
-# $10: HPX Parcelport
+# $10: HPX Parcelport (tcp/mpi/lci/lcw/openshmem/gasnet)
 
 # Log Info
 pwd; hostname; date
@@ -26,6 +26,8 @@ fi
 if [[ "${WISDOM:-1}" == "1" && "$2" != "estimate" ]]; then
     export FFTW_WISDOM_DIR="${WISDOM_DIR:-$PWD/wisdom}"
 fi
+# Parcelport launcher (tcp/mpi/lci/lcw/openshmem/gasnet)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/parcelport.sh"
 # Parameters
 POW_START=$3
 POW_STOP=$4
@@ -36,8 +38,12 @@ PARTITION=$9
 PARCELPORT=${10}
 # Get run command
 OPTIONS=""
-COMMAND="srun --mpi=pmix -p $PARTITION -N $((2**POW_START)) -n $((2**POW_START)) -c $THREADS $NUMA"
+parcelport_setup "$PARCELPORT" $((2**POW_START)) $THREADS $PARTITION || exit 1
 EXECUTABLE=$1
+# HPXFFT_TRANSPOSED_OUT=1: the result stays in the transposed layout (no exchange back to the input layout, one
+# all-to-all less); default 0 returns the original layout
+TRANSPOSED_ARG=""
+if [[ "${HPXFFT_TRANSPOSED_OUT:-0}" == "1" ]]; then TRANSPOSED_ARG="--transposed_out=1"; fi
 # the 2D agas component needs ny / 2 + 1 divisible by the number of localities: ny = size - 2 (nx = size)
 NY_OFFSET=0
 if [[ "$(basename "$EXECUTABLE")" == *"agas"* ]]; then
@@ -47,22 +53,21 @@ ARGUMENTS="--nx=$BASE_SIZE --ny=$((BASE_SIZE - NY_OFFSET)) --plan=$2 --run=$6"
 if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
     ARGUMENTS="--nx=$BASE_SIZE --ny=$BASE_SIZE --nz=$BASE_SIZE --plan=$2 --run=$6"
 fi
-PARCELPORTS="--hpx:ini=hpx.parcel.mpi.enable=0 --hpx:ini=hpx.parcel.tcp.enable=0 --hpx:ini=hpx.parcel.lci.enable=0 --hpx:ini=hpx.parcel.$PARCELPORT.enable=1"
 # Strong scaling loop from 2^pow_start to 2^pow_stop nodes
-echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
-HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS --header=true
+echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS
+HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS --header=true
 for (( j=1; j<$LOOP; j=j+1 ))
 do
-    echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
-    HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
+    echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS
+    HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS
 done
 for (( i=2**($POW_START+1); i<=2**$POW_STOP; i=i*2 ))
 do
-    COMMAND="srun --mpi=pmix -p $PARTITION -N $i -n $i -c $THREADS $NUMA"
+    parcelport_setup "$PARCELPORT" $i $THREADS $PARTITION || exit 1
     for (( j=0; j<$LOOP; j=j+1 ))
     do
-        echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
-        HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
+        echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS
+        HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS
     done
 done
 # Log Info
