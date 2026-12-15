@@ -3,9 +3,11 @@
 #include "first_touch.hpp"
 #include "omp.h"
 #include "p3dfft.h"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <complex>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -155,6 +157,22 @@ int main(int argc, char *argv[])
                     }
                 }
             });
+
+        ////////////////////////////////////////////////////////////////
+        // Warm-up
+        // untimed executes (environment variable FFTW_WARMUP, default 1): the first execute also sets up the network
+        // connections and touches fresh buffers. The transform is out of place, the input stays valid.
+        int warmup = 1;
+        if (const char *w = std::getenv("FFTW_WARMUP"))
+        {
+            warmup = std::max(0, std::atoi(w));
+        }
+        for (int w = 0; w < warmup; ++w)
+        {
+            MPI_Barrier(comm);
+            trans_f.exec(input.data(), output, false);
+            MPI_Barrier(comm);
+        }
 
         ////////////////////////////////////////////////////////////////
         // Computation
