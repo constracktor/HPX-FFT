@@ -158,6 +158,9 @@ int main(int argc, char *argv[])
                 }
             });
 
+        // end of the initialization: the warm-up below is not part of it
+        auto stop_init_r2c = t.now();
+
         ////////////////////////////////////////////////////////////////
         // Warm-up
         // untimed executes (environment variable FFTW_WARMUP, default 1): the first execute also sets up the network
@@ -182,7 +185,7 @@ int main(int argc, char *argv[])
         MPI_Barrier(comm);
         auto stop_r2c = t.now();
         runtimes["p3dfft_r2c"] = duration(stop_r2c - start_r2c).count();
-        runtimes["init_p3dfft_r2c"] = duration(start_r2c - stop_plan_r2c).count();
+        runtimes["init_p3dfft_r2c"] = duration(stop_init_r2c - stop_plan_r2c).count();
 
         ////////////////////////////////////////////////////////////////
         // Postprocessing
