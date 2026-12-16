@@ -32,6 +32,15 @@ PARCELPORT=${10}
 LPN=${LOCALITIES_PER_NODE:-1}
 # Get run command
 OPTIONS=""
+# the pencil decomposition needs a square number of localities
+if [[ "$(basename "$1")" == *"pencil"* ]]; then
+    LOCALITIES=$((NODES * LPN))
+    ROOT=$(awk -v n="$LOCALITIES" 'BEGIN { print int(sqrt(n) + 0.5) }')
+    if (( ROOT * ROOT != LOCALITIES )); then
+        echo "Error: the pencil example needs a square number of localities, not $NODES nodes x $LPN = $LOCALITIES." >&2
+        exit 1
+    fi
+fi
 parcelport_setup "$PARCELPORT" $NODES $THREADS $PARTITION || exit 1
 EXECUTABLE=$1
 require_exe "$EXECUTABLE"
