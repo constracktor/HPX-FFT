@@ -2,7 +2,7 @@
 
 HPX-FFT is an open-source library for FFT computation. Leveraging the asynchronous many-task runtime HPX, we aim to combine the performance of asynchronous parallelism in C++ and a powerful communication abstraction based on an Active Global Address Space with support for industry standard FFT backends such as FFTW3.
 
-HPX-FFT computes 2D and 3D real-to-complex FFTs of even and odd sizes:
+HPX-FFT computes 2D and 3D real-to-complex FFTs:
 - Shared memory: a loop-based variant (`loop`) and task-based variants (`naive`, `sync`, `opt` and `agas` in 2D;
   `naive` and `sync` in 3D).
 - Distributed memory: 2D with `loop` and `agas`, 3D with slab and pencil decomposition.
