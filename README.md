@@ -136,18 +136,6 @@ The scripts in `benchmark/` run the strong, weak and size scaling studies agains
 
 HPX-FFT is distributed under the Boost Software License, Version 1.0 (see [LICENSE](LICENSE)).
 
-## The Team
-
-The HPX-FFT library is developed by the [Scientific Computing](https://www.ipvs.uni-stuttgart.de/departments/sc/)
-department at IPVS at the University of Stuttgart.
-The project is a joined effort of multiple graduate, and PhD students under the supervision of
-[Prof. Dr. Dirk Pflüger](https://www.f05.uni-stuttgart.de/en/faculty/contactpersons/Pflueger-00005/).
-We specifically thank the follow contributors:
-
-- [Alexander Strack](https://www.ipvs.uni-stuttgart.de/de/institut/team/Strack-00001/):
-  Maintainer and [initial framework](https://doi.org/10.1007/978-3-031-32316-4_5).
-- Heiko Häfner: Testing, CI and 3D support.
-
 ## How To Cite
 
 ```
