@@ -34,9 +34,12 @@ EXECUTABLE=$1
 # the 2D example has no decomposition argument; both take the layout and the algorithm last
 NDIM_ARG="$SAME_LAYOUT $ALGORITHM"
 if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then NDIM_ARG="$NDIM $SAME_LAYOUT $ALGORITHM"; fi
-ARGUMENTS="$BASE_SIZE $BASE_SIZE $2"
+# weak scaling grows the first dimension with the number of nodes (the work per node is constant); the first node
+# count is BASE_SIZE times its number of nodes (1 when starting at 2^0)
+START_NODES_COUNT=$((2**POW_START))
+ARGUMENTS="$((BASE_SIZE*START_NODES_COUNT)) $BASE_SIZE $2"
 if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
-    ARGUMENTS="$BASE_SIZE $BASE_SIZE $BASE_SIZE $2"
+    ARGUMENTS="$((BASE_SIZE*START_NODES_COUNT)) $BASE_SIZE $BASE_SIZE $2"
 fi
 # Weak scaling loop from 2^pow_start to 2^pow_stop nodes
 echo 'Submiting:' $COMMAND $EXECUTABLE 1 $ARGUMENTS
@@ -49,7 +52,7 @@ done
 for (( i=2**($POW_START+1); i<=2**$POW_STOP; i=i*2 ))
 do
     COMMAND="srun --mpi=pmix -p $PARTITION -N $i -n $((i*RANKS_PER_NODE)) --ntasks-per-node=$RANKS_PER_NODE -c 1 --cpu-bind=cores"
-    ARGUMENTS="$((BASE_SIZE*i)) $((BASE_SIZE*i)) $2"
+    ARGUMENTS="$((BASE_SIZE*i)) $BASE_SIZE $2"
     if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
         ARGUMENTS="$((BASE_SIZE*i)) $((BASE_SIZE)) $BASE_SIZE $2"
     fi

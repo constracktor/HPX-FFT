@@ -44,14 +44,15 @@ EXECUTABLE=$1
 # all-to-all less); default 0 returns the original layout
 TRANSPOSED_ARG=""
 if [[ "${HPXFFT_TRANSPOSED_OUT:-0}" == "1" ]]; then TRANSPOSED_ARG="--transposed_out=1"; fi
-# the 2D agas component needs ny / 2 + 1 divisible by the number of localities: ny = size - 2 (nx = size)
+# weak scaling grows nx with the number of nodes, ny (and nz) stay BASE_SIZE: the work per node is constant
+# the 2D agas component needs ny / 2 + 1 divisible by the number of localities: ny = BASE_SIZE - 2
 NY_OFFSET=0
 if [[ "$(basename "$EXECUTABLE")" == *"agas"* ]]; then
     NY_OFFSET=2
 fi
 # the size of the first node count is BASE_SIZE times its number of nodes (1 when starting at 2^0)
 START_NODES_COUNT=$((2**POW_START))
-ARGUMENTS="--nx=$((BASE_SIZE*START_NODES_COUNT)) --ny=$((BASE_SIZE*START_NODES_COUNT - NY_OFFSET)) --plan=$2 --run=$6"
+ARGUMENTS="--nx=$((BASE_SIZE*START_NODES_COUNT)) --ny=$((BASE_SIZE - NY_OFFSET)) --plan=$2 --run=$6"
 if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
     ARGUMENTS="--nx=$((BASE_SIZE*START_NODES_COUNT)) --ny=$BASE_SIZE --nz=$BASE_SIZE --plan=$2 --run=$6"
 fi
@@ -67,7 +68,7 @@ done
 for (( i=2**($POW_START+1); i<=2**$POW_STOP; i=i*2 ))
 do
     parcelport_setup "$PARCELPORT" $i $THREADS $PARTITION || exit 1
-    ARGUMENTS="--nx=$((BASE_SIZE*i)) --ny=$((BASE_SIZE*i - NY_OFFSET)) --plan=$2 --run=$6"
+    ARGUMENTS="--nx=$((BASE_SIZE*i)) --ny=$((BASE_SIZE - NY_OFFSET)) --plan=$2 --run=$6"
     if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
         ARGUMENTS="--nx=$((BASE_SIZE*i)) --ny=$((BASE_SIZE)) --nz=$BASE_SIZE --plan=$2 --run=$6"
     fi

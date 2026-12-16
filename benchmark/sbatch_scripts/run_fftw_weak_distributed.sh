@@ -39,7 +39,7 @@ COMMAND="srun --mpi=pmix -p $PARTITION -N $((2**POW_START)) -n $((2**POW_START))
 EXECUTABLE=$1
 # the size of the first node count is BASE_SIZE times its number of nodes (1 when starting at 2^0)
 START_NODES_COUNT=$((2**POW_START))
-ARGUMENTS="$((BASE_SIZE*START_NODES_COUNT)) $((BASE_SIZE*START_NODES_COUNT)) $2"
+ARGUMENTS="$((BASE_SIZE*START_NODES_COUNT)) $BASE_SIZE $2"
 if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
     ARGUMENTS="$((BASE_SIZE*START_NODES_COUNT)) $BASE_SIZE $BASE_SIZE $2"
 fi
@@ -54,7 +54,7 @@ done
 for (( i=2**($POW_START+1); i<=2**$POW_STOP; i=i*2 ))
 do
     COMMAND="srun --mpi=pmix -p $PARTITION -N $i -n $i -c $THREADS $NUMA"
-    ARGUMENTS="$((BASE_SIZE*i)) $((BASE_SIZE*i)) $2"
+    ARGUMENTS="$((BASE_SIZE*i)) $BASE_SIZE $2"
     if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
         ARGUMENTS="$((BASE_SIZE*i)) $((BASE_SIZE)) $BASE_SIZE $2"
     fi
