@@ -1,6 +1,6 @@
 # Sourced by the benchmark drivers and the run scripts in sbatch_scripts/.
 #
-# DRY_RUN=1   print the launch lines but start nothing (srun, sbatch and launch_in_allocation.sh are skipped)
+# DRY_RUN=1   print the launch lines but start nothing (srun, sbatch, oshrun, mpirun and launch_in_allocation.sh are skipped)
 # SMOKE=1     small preset for a quick check of all scripts: 1 run per configuration and small sizes (bench_value)
 # STUDIES     comma separated list of the studies a driver runs (strong, weak, size, message), default: all
 # REFERENCES  auto (default): run the references (FFTW, P3DFFT++, heFFT) of a study unless an earlier complete run of this
@@ -10,6 +10,9 @@
 if [[ "${DRY_RUN:-0}" == "1" ]]; then
     srun() { echo "DRY srun $*"; }
     sbatch() { echo "DRY sbatch $*"; }
+    # openshmem and gasnet inside an allocation (HPXFFT_IN_ALLOCATION=1) start the example with oshrun or mpirun directly
+    oshrun() { echo "DRY oshrun $*"; }
+    mpirun() { echo "DRY mpirun $*"; }
 fi
 
 # bench_value NAME DEFAULT SMOKE_VALUE: the value of the environment variable NAME if it is set, SMOKE_VALUE with
