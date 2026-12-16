@@ -10,7 +10,7 @@
 #   strong  fixed size, 1 to 2^NODES_POW nodes (slab), 1^2 to END_NODES^2 nodes (pencil)
 #   weak    the work per node stays constant (slab: nx grows with the nodes; pencil: nx and ny grow with the root of the nodes)
 #   size    fixed number of nodes (SIZE_NODES), sizes 2^SIZE_POW_START to 2^SIZE_POW_STOP
-# Other variables: SMOKE=1 (small sizes, 1 run), DRY_RUN=1 (print the launch lines only), LOOP, REFERENCES=0 (skip the FFTW
+# Other variables: SMOKE=1 (small sizes, 1 run), DRY_RUN=1 (print the launch lines only), LOOP, REFERENCES=1/0 (force/skip the FFTW
 # MPI, P3DFFT++ and heFFT runs, which do not depend on the parcelport), RESULT_DIR (see below).
 ################################################################################
 # Config
@@ -81,7 +81,6 @@ SIZE_POW_STOP=$(bench_value SIZE_POW_STOP 10 6)
 RESULT_BASE=$TOP_DIR/distributed_benchmark_on_$PARTITION
 RESULT_DIR=${RESULT_DIR:-$RESULT_BASE/$PARCELPORT}
 REFERENCE_DIR=${REFERENCE_DIR:-$RESULT_BASE/reference}
-REFERENCES=${REFERENCES:-1}
 SCRIPT_DIR=$TOP_DIR/benchmark/sbatch_scripts
 
 # The pencil runs use 4 localities per node with THREADS / 4 threads each and the scatter_async exchange: faster than one
@@ -113,7 +112,7 @@ if want_study strong; then
   hpx_pencil $SCRIPT_DIR/run_hpxfft_pencil_strong_distributed.sh \
     $HPXFFT_PENCIL_EXE $FFTW_PLAN $START_NODES $END_NODES $PENCIL_SIZE $PENCIL_COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
 
-  if [[ "$REFERENCES" == "1" ]]; then
+  if references_wanted $REFERENCE_DIR strong; then
     enter_dir $REFERENCE_DIR strong
     for EXE in "${FFTW_EXECUTABLES[@]}"; do
       echo "Running executable: $EXE"
@@ -155,7 +154,7 @@ if want_study weak; then
   SCALING=weak hpx_pencil $SCRIPT_DIR/run_hpxfft_pencil_strong_distributed.sh \
     $HPXFFT_PENCIL_EXE $FFTW_PLAN $START_NODES $END_NODES $PENCIL_SIZE $PENCIL_COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
 
-  if [[ "$REFERENCES" == "1" ]]; then
+  if references_wanted $REFERENCE_DIR weak; then
     enter_dir $REFERENCE_DIR weak
     for EXE in "${FFTW_EXECUTABLES[@]}"; do
       echo "Running executable: $EXE"
@@ -196,7 +195,7 @@ if want_study size; then
   hpx_pencil $SCRIPT_DIR/run_hpxfft_size_distributed.sh \
     $HPXFFT_PENCIL_EXE $FFTW_PLAN $SIZE_NODES $SIZE_POW_START $SIZE_POW_STOP $PENCIL_COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
 
-  if [[ "$REFERENCES" == "1" ]]; then
+  if references_wanted $REFERENCE_DIR size; then
     enter_dir $REFERENCE_DIR size
     for EXE in "${FFTW_EXECUTABLES[@]}"; do
       echo "Running executable: $EXE"

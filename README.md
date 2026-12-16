@@ -134,7 +134,7 @@ heFFT. Run them from the repository root, e.g. `./benchmark/distributed_3D_bench
 - `STUDIES=strong,weak,size` selects the studies, `LOOP` the number of runs per configuration (default 10).
 - `SMOKE=1` runs small sizes once, `DRY_RUN=1` only prints the launch lines. Use them to check the scripts after a change.
 - The distributed results of a parcelport are written to `distributed_benchmark_on_buran/<parcelport>/`. The references do not
-  depend on the parcelport and go to `distributed_benchmark_on_buran/reference/`; `REFERENCES=0` skips them.
+  depend on the parcelport and go to `distributed_benchmark_on_buran/reference/`; they run once: a study whose `reference/` directory already has results is skipped (`REFERENCES=1` runs it again, `REFERENCES=0` skips all).
 
 ## More documentation
 

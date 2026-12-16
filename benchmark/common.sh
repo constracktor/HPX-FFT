@@ -3,6 +3,8 @@
 # DRY_RUN=1   print the launch lines but start nothing (srun, sbatch and launch_in_allocation.sh are skipped)
 # SMOKE=1     small preset for a quick check of all scripts: 1 run per configuration and small sizes (bench_value)
 # STUDIES     comma separated list of the studies a driver runs (strong, weak, size, message), default: all
+# REFERENCES  auto (default): run the references (FFTW, P3DFFT++, heFFT) of a study only if $REFERENCE_DIR has no results of
+#             it yet, 1: always run them, 0: never (they do not depend on the parcelport, so one run is enough)
 
 if [[ "${DRY_RUN:-0}" == "1" ]]; then
     srun() { echo "DRY srun $*"; }
@@ -20,6 +22,19 @@ bench_value() {
 
 # want_study NAME: true if the study is in STUDIES
 want_study() { [[ ",${STUDIES:-strong,weak,size,message}," == *",$1,"* ]]; }
+
+# references_wanted DIR STUDY: true if the references of the study are to be run (see REFERENCES)
+references_wanted() {
+    case "${REFERENCES:-auto}" in
+        1) return 0 ;;
+        0) return 1 ;;
+    esac
+    if compgen -G "$1/$2_scaling/runtimes/*.txt" >/dev/null; then
+        echo "References: $2 results exist in $1, skipped (REFERENCES=1 runs them again)"
+        return 1
+    fi
+    return 0
+}
 
 # numa_setup DEFAULT: sets NUMA to "numactl --interleave=all" if NUMA_INTERLEAVE (default DEFAULT) is 1. Pages that one
 # thread touches first would all sit in one NUMA domain (up to 10x slower at large sizes); the pencil runs and

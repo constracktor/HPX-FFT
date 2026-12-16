@@ -10,7 +10,7 @@
 #   strong  fixed size, 2^START_NODES_POW to 2^NODES_POW nodes
 #   weak    the work per node stays constant (nx grows with the nodes, ny stays WEAK_SIZE)
 #   size    fixed number of nodes (SIZE_NODES), sizes 2^SIZE_POW_START to 2^SIZE_POW_STOP
-# Other variables: SMOKE=1 (small sizes, 1 run), DRY_RUN=1 (print the launch lines only), LOOP, REFERENCES=0 (skip the FFTW
+# Other variables: SMOKE=1 (small sizes, 1 run), DRY_RUN=1 (print the launch lines only), LOOP, REFERENCES=1/0 (force/skip the FFTW
 # MPI and heFFT runs, which do not depend on the parcelport), RESULT_DIR and REFERENCE_DIR (see below).
 ################################################################################
 # Config
@@ -77,7 +77,6 @@ SIZE_POW_STOP=$(bench_value SIZE_POW_STOP 14 7)
 RESULT_BASE=$TOP_DIR/distributed_benchmark_on_$PARTITION
 RESULT_DIR=${RESULT_DIR:-$RESULT_BASE/$PARCELPORT}
 REFERENCE_DIR=${REFERENCE_DIR:-$RESULT_BASE/reference}
-REFERENCES=${REFERENCES:-1}
 SCRIPT_DIR=$TOP_DIR/benchmark/sbatch_scripts
 
 ################################################################################
@@ -90,7 +89,7 @@ if want_study strong; then
     $SCRIPT_DIR/run_hpxfft_strong_distributed.sh \
       $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $STRONG_SIZE $COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
   done
-  if [[ "$REFERENCES" == "1" ]]; then
+  if references_wanted $REFERENCE_DIR strong; then
     enter_dir $REFERENCE_DIR strong
     for EXE in "${FFTW_EXECUTABLES[@]}"; do
       echo "Running executable: $EXE"
@@ -116,7 +115,7 @@ if want_study weak; then
     $SCRIPT_DIR/run_hpxfft_weak_distributed.sh \
       $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $WEAK_SIZE $COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
   done
-  if [[ "$REFERENCES" == "1" ]]; then
+  if references_wanted $REFERENCE_DIR weak; then
     enter_dir $REFERENCE_DIR weak
     for EXE in "${FFTW_EXECUTABLES[@]}"; do
       echo "Running executable: $EXE"
@@ -142,7 +141,7 @@ if want_study size; then
     $SCRIPT_DIR/run_hpxfft_size_distributed.sh \
       $EXE $FFTW_PLAN $SIZE_NODES $SIZE_POW_START $SIZE_POW_STOP $COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
   done
-  if [[ "$REFERENCES" == "1" ]]; then
+  if references_wanted $REFERENCE_DIR size; then
     enter_dir $REFERENCE_DIR size
     for EXE in "${FFTW_EXECUTABLES[@]}"; do
       echo "Running executable: $EXE"
