@@ -13,6 +13,7 @@
 
 # Log Info
 pwd; hostname; date
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/common.sh"
 # heFFT reshape algorithm (alltoallv, alltoall, p2p_plined or p2p) and layout of the result (1: the layout of the input,
 # 0: transposed), see run_heffte_strong_distributed.sh
 ALGORITHM=${HEFFTE_ALGORITHM:-p2p_plined}
@@ -25,6 +26,7 @@ RANKS_PER_NODE=$6
 LOOP=$7
 PARTITION=$8
 EXECUTABLE=$1
+require_exe "$EXECUTABLE"
 ARGUMENTS="1 $BASE_SIZE $BASE_SIZE $BASE_SIZE $2"
 # 2: pencil. The runtime file is shared with the slab runs (runtimes_heffte_mpi_3d.txt, the ndim column tells them
 # apart): write the header only if the file does not exist yet.

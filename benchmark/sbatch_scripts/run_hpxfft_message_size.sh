@@ -11,12 +11,10 @@
 
 # Log Info
 pwd; hostname; date
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/common.sh"
 # Interleave the memory pages over the NUMA domains as a safety net: pages that one thread touches first would all sit in
 # one domain (up to 10x slower at large sizes). Disable with NUMA_INTERLEAVE=0.
-NUMA=""
-if [[ "${NUMA_INTERLEAVE:-1}" == "1" ]] && command -v numactl >/dev/null 2>&1; then
-    NUMA="numactl --interleave=all"
-fi
+numa_setup 1
 # Parcelport launcher (tcp/mpi/lci/lcw/openshmem/gasnet)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/parcelport.sh"
 # Parameters
@@ -30,6 +28,7 @@ PARCELPORT=$8
 OPTIONS=""
 parcelport_setup "$PARCELPORT" 2 $THREADS $PARTITION || exit 1
 EXECUTABLE=$1
+require_exe "$EXECUTABLE"
 # the 2D agas component needs ny / 2 + 1 divisible by the number of localities: ny = size - 2 (nx = size)
 NY_OFFSET=0
 if [[ "$(basename "$EXECUTABLE")" == *"agas"* ]]; then

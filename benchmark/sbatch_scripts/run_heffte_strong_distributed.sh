@@ -12,6 +12,7 @@
 
 # Log Info
 pwd; hostname; date
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/common.sh"
 # heFFT decomposition of the 3D example: slab (1, like the FFTW MPI examples) or pencil (2). HEFFTE_NDIM overrides.
 NDIM=${HEFFTE_NDIM:-1}
 # heFFT reshape algorithm: alltoallv (heFFT default), alltoall, p2p_plined or p2p. The default MPI_Alltoallv is erratic
@@ -30,6 +31,7 @@ PARTITION=$8
 # Get run command
 COMMAND="srun --mpi=pmix -p $PARTITION -N $((2**POW_START)) -n $((2**POW_START*RANKS_PER_NODE)) --ntasks-per-node=$RANKS_PER_NODE -c 1 --cpu-bind=cores"
 EXECUTABLE=$1
+require_exe "$EXECUTABLE"
 # the 3D example takes the decomposition as last argument
 # the 2D example has no decomposition argument; both take the layout and the algorithm last
 NDIM_ARG="$SAME_LAYOUT $ALGORITHM"

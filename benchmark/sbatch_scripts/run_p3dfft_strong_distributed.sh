@@ -13,15 +13,12 @@
 
 # Log Info
 pwd; hostname; date
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/common.sh"
 # The pencil runs do not interleave the memory pages over the NUMA domains (numactl --interleave=all costs about 6% with
 # LCI and 16% with MPI at 3072^3 on 9 nodes): the examples touch their memory in parallel. Enable it with NUMA_INTERLEAVE=1.
-NUMA=""
-if [[ "${NUMA_INTERLEAVE:-0}" == "1" ]] && command -v numactl >/dev/null 2>&1; then
-    NUMA="numactl --interleave=all"
-fi
+numa_setup 0
 # Pin OpenMP threads to cores (inside the CPUs Slurm gives each task)
-export OMP_PROC_BIND=close
-export OMP_PLACES=cores
+omp_pin
 # Parameters
 NODES_START=$3
 NODES_STOP=$4
@@ -32,6 +29,7 @@ PARTITION=$8
 # Get run command
 COMMAND="srun --mpi=pmix -p $PARTITION -N $((NODES_START**2)) -n $((NODES_START**2)) -c $THREADS $NUMA"
 EXECUTABLE=$1
+require_exe "$EXECUTABLE"
 ARGUMENTS="$BASE_SIZE $BASE_SIZE $BASE_SIZE 2"
 # Strong scaling loop from 2^pow_start to 2^pow_stop nodes
 echo 'Submiting:' $COMMAND $EXECUTABLE $THREADS $ARGUMENTS

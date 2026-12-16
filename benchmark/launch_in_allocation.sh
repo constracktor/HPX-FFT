@@ -2,6 +2,8 @@
 # Runs a command (e.g. mpirun or oshrun) inside a fresh Slurm allocation and waits for it, so that a benchmark script
 # started on the login node can use launchers that must run on the allocated nodes. Output and exit code are passed on.
 # Usage: launch_in_allocation.sh -p <partition> -N <nodes> -c <cpus per node> -- <command> [arguments...]
+# DRY_RUN=1: print the command and start nothing
+if [[ "${DRY_RUN:-0}" == "1" ]]; then echo "DRY sbatch $*"; exit 0; fi
 PARTITION=""; NODES=""; CPUS=""
 while getopts "p:N:c:" opt; do
     case $opt in
