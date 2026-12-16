@@ -35,11 +35,12 @@ LOOP=$6
 COMMAND="srun -N 1 -n 1 -c $((2**POW_START)) $NUMA"
 EXECUTABLE=$1
 require_exe "$EXECUTABLE"
-ARGUMENTS="$BASE_SIZE $BASE_SIZE $2"
+# weak scaling: nx = BASE_SIZE x cores, ny (and nz) stay BASE_SIZE, so the work per core is constant
+ARGUMENTS="$((BASE_SIZE*2**POW_START)) $BASE_SIZE $2"
 if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
-    ARGUMENTS="$BASE_SIZE $BASE_SIZE $BASE_SIZE $2"
+    ARGUMENTS="$((BASE_SIZE*2**POW_START)) $BASE_SIZE $BASE_SIZE $2"
 fi
-# Strong scaling loop from 2^pow_start to 2^pow_stop cores
+# Weak scaling loop from 2^pow_start to 2^pow_stop cores
 $COMMAND $EXECUTABLE $((2**POW_START)) $ARGUMENTS 1 
 for (( j=1; j<$LOOP; j=j+1 ))
 do
@@ -48,7 +49,7 @@ done
 for (( i=2**($POW_START+1); i<=2**$POW_STOP; i=i*2 ))
 do
     COMMAND="srun -N 1 -n 1 -c $i $NUMA"
-    ARGUMENTS="$((BASE_SIZE*i)) $((BASE_SIZE*i)) $2"
+    ARGUMENTS="$((BASE_SIZE*i)) $BASE_SIZE $2"
     if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
         ARGUMENTS="$((BASE_SIZE*i)) $((BASE_SIZE)) $BASE_SIZE $2"
     fi
