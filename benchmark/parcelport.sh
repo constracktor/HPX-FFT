@@ -1,8 +1,9 @@
 # Sourced by the HPX-FFT benchmark scripts. parcelport_setup <parcelport> <nodes> <threads> <partition> sets
 #   COMMAND      the launcher (LOCALITIES_PER_NODE localities per node, default 1; $NUMA is added by the caller's script)
 #   PARCELPORTS  the HPX options that make <parcelport> the only one (and the bootstrap of the job)
-# Parcelports: tcp, mpi, lci (any HPX), lcw (HPX built with HPX_WITH_PARCELPORT_LCW), openshmem, gasnet (HPX with PR 7519
-# and 7655; source its env.sh first so that mpirun/oshrun and the libraries are found).
+# Parcelports: tcp, mpi, lci (any HPX), lcw, openshmem, gasnet (HPX master 2.1 or newer: PR 7519 and 7655; build it with
+# spack install hpxfft.hpx@master networking=tcp,mpi,lci,lcw,openshmem,gasnet; source the env.sh of that stack first so
+# that mpirun/oshrun and the libraries are found).
 #   tcp, mpi, lci, lcw: srun with PMIx, as before.
 #   openshmem:     oshrun (Open MPI with OSHMEM over UCX); the symmetric heap is SMA_SYMMETRIC_SIZE (default 1G).
 #                  Do not add --mca sshmem_base_start_address 0: SHMEM initialization fails with it.

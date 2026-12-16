@@ -18,7 +18,9 @@ The one-dimensional FFTs use [FFTW](https://www.fftw.org/). The references are o
 
 All dependencies can be installed with [Spack](https://github.com/spack/spack) (1.x; `spack-repo/setup_spack.sh` installs it and adds the HPX recipe):
 ```
-spack install hpxfft.hpx@2.0.0 cxxstd=20 networking=tcp max_cpu_count=256   # networking: any of tcp, mpi, lci, or all
+spack install hpxfft.hpx@2.0.0 cxxstd=20 networking=tcp max_cpu_count=256   # networking: any of tcp, mpi, lci, lcw, openshmem, gasnet, or all (= tcp, mpi, lci)
+# lcw, openshmem and gasnet need HPX master, e.g.:
+#   spack install hpxfft.hpx@master cxxstd=20 networking=tcp,mpi,lci,lcw,openshmem,gasnet max_cpu_count=256 ^openmpi fabrics=ucx
 spack install fftw@3.3.10 +mpi +openmp
 spack install p3dfft3@develop +fftw +mpi
 spack install heffte@2.4.1 +fftw
