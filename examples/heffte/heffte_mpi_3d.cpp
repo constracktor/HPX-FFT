@@ -27,7 +27,7 @@ int main(int argc, char *argv[])
 {
     if (argc < 7)
     {
-        std::cerr << "usage: " << argv[0] << " threads nx ny nz plan header [ndim]" << std::endl;
+        std::cerr << "usage: " << argv[0] << " threads nx ny nz plan header [ndim same_layout algorithm]" << std::endl;
         return 1;
     }
     // output directory of the runtime file

@@ -16,14 +16,14 @@ The one-dimensional FFTs use [FFTW](https://www.fftw.org/). The references are o
 [P3DFFT++](https://p3dfft.readthedocs.io/en/latest/p3dfft++_documentation.html) and
 [heFFT](https://github.com/icl-utk-edu/heffte).
 
-All dependencies can be installed with [Spack](https://github.com/spack/spack) (1.x; `spack-repo/setup_spack.sh` sets it up):
+All dependencies can be installed with [Spack](https://github.com/spack/spack) (1.x; `spack-repo/setup_spack.sh` installs it and adds the HPX recipe):
 ```
 spack install hpxfft.hpx@2.0.0 cxxstd=20 networking=tcp max_cpu_count=256   # networking: any of tcp, mpi, lci, or all
 spack install fftw@3.3.10 +mpi +openmp
 spack install p3dfft3@develop +fftw +mpi
 spack install heffte@2.4.1 +fftw
 ```
-The environments in `spack-repo/environments` install the requirements at once, e.g.
+The environments in `spack-repo/environments` install HPX, FFTW and P3DFFT++ at once (heFFT is not included), e.g.
 `spack env create hpxfft_x86_buran spack-repo/environments/hpxfft_x86_buran.yaml`.
 
 ## How to Compile
@@ -122,7 +122,7 @@ Build the library and the tests (`compile.sh`, `compile_tests.sh`), then run `ct
 ## Benchmarks
 
 The scripts in `benchmark/` run the strong, weak and size scaling studies against the references, e.g.
-`./benchmark/distributed_3D_benchmark.sh measure scatter lci`. See [docs/benchmarks.md](docs/benchmarks.md).
+`./benchmark/distributed_3D_benchmark.sh measure scatter lci` (the drivers run on the buran login host or inside a buran job). See [docs/benchmarks.md](docs/benchmarks.md).
 
 ## More documentation
 
