@@ -6,6 +6,7 @@
 ################################################################################
 TOP_DIR=$(pwd)
 EXAMPLES_DIR=$TOP_DIR/examples
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
 # HPX-FFT implementations
 HPXFFT_EXECUTABLES=(
@@ -27,11 +28,11 @@ HOSTNAME=$(hostname -s)
 # BENCH_TARGET=nasrin: run on the 128 core node nasrin0 (AMD EPYC 7763) from the same login host
 if [[ "$BENCH_TARGET" == "nasrin" ]]; then
     PARTITION=cuda-A100-amd
-    THREAD_POW=7
+    THREAD_POW=$(bench_value THREAD_POW 7 2)
     module load gcc/14.2.0
 elif [[ "$HOSTNAME" == "rostam1" ]]; then
     PARTITION=buran
-    THREAD_POW=5
+    THREAD_POW=$(bench_value THREAD_POW 5 2)
     module load gcc/14.2.0
 else
     echo "Hostname is $HOSTNAME — no action taken."
@@ -50,9 +51,10 @@ fi
 ################################################################################
 # Run benchmarks
 ################################################################################
-RESULT_DIR=$TOP_DIR/shared_benchmark_on_$PARTITION
+RESULT_DIR=${RESULT_DIR:-$TOP_DIR/shared_benchmark_on_$PARTITION}
 SCRIPT_DIR=$TOP_DIR/benchmark/sbatch_scripts
 
+if want_study strong; then
 ################################################################################
 # Strong scaling
 # Directories
@@ -61,8 +63,8 @@ mkdir -p $RESULT_DIR/strong_scaling/plans
 cd $RESULT_DIR/strong_scaling
 
 # Config
-LOOP=10
-BASE_SIZE=256
+LOOP=$(bench_value LOOP 10 1)
+BASE_SIZE=$(bench_value STRONG_SIZE 256 32)
 START_THREAD_POW=0
 
 # Loop over HPX-FFT executables
@@ -85,7 +87,9 @@ for EXE in "${FFTW_EXECUTABLES[@]}"; do
     $RUN_SCRIPT \
     $EXE $FFTW_PLAN $START_THREAD_POW $THREAD_POW $BASE_SIZE $LOOP
 done
+fi
 
+if want_study weak; then
 ################################################################################
 # Weak scaling
 # Directories
@@ -94,8 +98,8 @@ mkdir -p $RESULT_DIR/weak_scaling/plans
 cd $RESULT_DIR/weak_scaling
 
 # Config
-LOOP=10
-BASE_SIZE=64
+LOOP=$(bench_value LOOP 10 1)
+BASE_SIZE=$(bench_value WEAK_SIZE 64 16)
 START_THREAD_POW=0
 
 # Loop over HPX-FFT executables
@@ -118,7 +122,9 @@ for EXE in "${FFTW_EXECUTABLES[@]}"; do
     $RUN_SCRIPT \
     $EXE $FFTW_PLAN $START_THREAD_POW $THREAD_POW $BASE_SIZE $LOOP
 done
+fi
 
+if want_study size; then
 ################################################################################
 # Problem size scaling
 # Directories
@@ -127,9 +133,9 @@ mkdir -p $RESULT_DIR/size_scaling/plans
 cd $RESULT_DIR/size_scaling
 
 # Config
-LOOP=10
-START_SIZE_POW=3
-STOP_SIZE_POW=9
+LOOP=$(bench_value LOOP 10 1)
+START_SIZE_POW=$(bench_value SIZE_POW_START 3 3)
+STOP_SIZE_POW=$(bench_value SIZE_POW_STOP 9 5)
 # Loop over HPX-FFT executables
 RUN_SCRIPT="$SCRIPT_DIR/run_hpxfft_size_shared.sh"
 for EXE in "${HPXFFT_EXECUTABLES[@]}"; do
@@ -150,3 +156,4 @@ for EXE in "${FFTW_EXECUTABLES[@]}"; do
     $RUN_SCRIPT \
     $EXE $FFTW_PLAN $THREADS $START_SIZE_POW $STOP_SIZE_POW $LOOP
 done
+fi

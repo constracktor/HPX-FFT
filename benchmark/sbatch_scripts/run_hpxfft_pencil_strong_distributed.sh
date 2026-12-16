@@ -46,13 +46,23 @@ require_exe "$EXECUTABLE"
 # all-to-all less); default 0 returns the original layout
 TRANSPOSED_ARG=""
 if [[ "${HPXFFT_TRANSPOSED_OUT:-0}" == "1" ]]; then TRANSPOSED_ARG="--transposed_out=1"; fi
-ARGUMENTS="--nx=$BASE_SIZE --ny=$BASE_SIZE --nz=$BASE_SIZE --plan=$2 --run=$6"
-# MPI parcelport with several localities per node: 2 background progress threads per locality instead of the default
-# (-1) are about 18% faster at 3072^3 on 9 nodes with 4x12 (more than 6 get slower). Override with MPI_BACKGROUND_THREADS.
-if [[ "$PARCELPORT" == "mpi" && "$LPN" -gt 1 ]]; then
-    ARGUMENTS="$ARGUMENTS --hpx:ini=hpx.parcel.mpi.background_threads=${MPI_BACKGROUND_THREADS:-2}"
-fi
-# Strong scaling loop from NODES_START^2 to NODES_STOP^2 nodes
+# SCALING=weak: weak scaling, nx = ny = BASE_SIZE x i on i^2 nodes and nz = BASE_SIZE (the work per node stays constant)
+SCALING=${SCALING:-strong}
+PLAN_FLAG=$2
+HPX_COLLECTIVE=$6
+# set_arguments i: the arguments for i^2 nodes
+set_arguments() {
+    local n=$BASE_SIZE nz=$BASE_SIZE PLAN=$PLAN_FLAG COLLECTIVE=$HPX_COLLECTIVE
+    if [[ "$SCALING" == "weak" ]]; then n=$((BASE_SIZE * $1)); fi
+    ARGUMENTS="--nx=$n --ny=$n --nz=$nz --plan=$PLAN --run=$COLLECTIVE"
+    # MPI parcelport with several localities per node: 2 background progress threads per locality instead of the default
+    # (-1) are about 18% faster at 3072^3 on 9 nodes with 4x12 (more than 6 get slower). Override with MPI_BACKGROUND_THREADS.
+    if [[ "$PARCELPORT" == "mpi" && "$LPN" -gt 1 ]]; then
+        ARGUMENTS="$ARGUMENTS --hpx:ini=hpx.parcel.mpi.background_threads=${MPI_BACKGROUND_THREADS:-2}"
+    fi
+}
+# Scaling loop from NODES_START^2 to NODES_STOP^2 nodes
+set_arguments $NODES_START
 echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS
 HPX_COMMANDLINE_OPTIONS=$OPTIONS $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS --header=true
 for (( j=1; j<$LOOP; j=j+1 ))
@@ -64,6 +74,7 @@ for (( i=NODES_START+1; i<=NODES_STOP; i=i+1 ))
 do
     SIZE=$((i**2))
     parcelport_setup "$PARCELPORT" $SIZE $THREADS $PARTITION || exit 1
+    set_arguments $i
     for (( j=0; j<$LOOP; j=j+1 ))
     do
         echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $TRANSPOSED_ARG $PARCELPORTS

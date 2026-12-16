@@ -42,7 +42,7 @@ if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
 fi
 # Strong scaling loop from 2^pow_start to 2^pow_stop nodes
 echo 'Submiting:' $COMMAND $EXECUTABLE 1 $ARGUMENTS
-$COMMAND $EXECUTABLE 1 $ARGUMENTS 1 $NDIM_ARG
+$COMMAND $EXECUTABLE 1 $ARGUMENTS $(header_for runtimes/runtimes_$(basename $EXECUTABLE).txt) $NDIM_ARG
 for (( j=1; j<$LOOP; j=j+1 ))
 do
     echo 'Submiting:' $COMMAND $EXECUTABLE 1 $ARGUMENTS

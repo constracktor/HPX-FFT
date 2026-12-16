@@ -9,6 +9,7 @@
 ################################################################################
 TOP_DIR=$(pwd)
 EXAMPLES_DIR=$TOP_DIR/examples
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
 # HPX-FFT implementations
 HPXFFT_EXECUTABLES=(
@@ -19,7 +20,7 @@ HPXFFT_EXECUTABLES=(
 
 # Get current hostname
 HOSTNAME=$(hostname -s)
-if [[ "$HOSTNAME" == "rostam1" ]]; then
+if [[ "$HOSTNAME" == "rostam1" || ( "${HPXFFT_IN_ALLOCATION:-0}" == "1" && "${SLURM_JOB_PARTITION:-}" == "buran" ) ]]; then
     PARTITION=buran
     THREADS=48
     module load gcc/14.2.0
@@ -50,7 +51,7 @@ parcelport_check "$PARCELPORT" || exit 1
 ################################################################################
 # Run benchmarks
 ################################################################################
-RESULT_DIR=$TOP_DIR/message_benchmark_on_$PARTITION
+RESULT_DIR=${RESULT_DIR:-$TOP_DIR/message_benchmark_on_$PARTITION/$PARCELPORT}
 SCRIPT_DIR=$TOP_DIR/benchmark/sbatch_scripts
 
 ################################################################################
@@ -60,9 +61,9 @@ mkdir -p $RESULT_DIR/plans
 cd $RESULT_DIR
 
 # Config
-LOOP=10
-BASE_SIZE=128
-STOP_POW=5
+LOOP=$(bench_value LOOP 10 1)
+BASE_SIZE=$(bench_value BASE_SIZE 128 128)
+STOP_POW=$(bench_value STOP_POW 5 1)
 
 # Loop over HPX-FFT executables
 RUN_SCRIPT="$SCRIPT_DIR/run_hpxfft_message_size.sh"

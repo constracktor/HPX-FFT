@@ -45,13 +45,27 @@ omp_pin() {
     export OMP_PLACES=cores
 }
 
-# header_for FILE: 1 if the runtime file does not exist or is empty (the example writes the header), else 0. For the
-# runtime files that several runs share (P3DFFT++ and heFFT slab and pencil).
+# header_for FILE: 1 if the example has to write the header into the runtime file, else 0. For the runtime files that
+# several runs share (P3DFFT++ and heFFT slab and pencil). Within one driver run (BENCH_RUN_ID) the first call decides and
+# leaves a marker next to the file: a compute node creates the file and the login node would still see the cached "no such
+# file" on NFS. Standalone, the file content decides.
 header_for() {
-    if [[ -s "$1" ]]; then echo 0; else echo 1; fi
+    local marker
+    marker="$(dirname "$1")/.header_$(basename "$1")"
+    if [[ -n "${BENCH_RUN_ID:-}" && "$(cat "$marker" 2>/dev/null)" == "$BENCH_RUN_ID" ]]; then echo 0; return; fi
+    if [[ -n "$(head -c 1 "$1" 2>/dev/null)" ]]; then echo 0; return; fi
+    if [[ -n "${BENCH_RUN_ID:-}" ]]; then echo "$BENCH_RUN_ID" > "$marker" 2>/dev/null; fi
+    echo 1
 }
 
 # require_exe PATH: stop with an error if the executable is missing (srun would only print "No such file" per task)
 require_exe() {
     if [[ ! -x "$1" ]]; then echo "Error: executable $1 not found (build it with the compile scripts)." >&2; exit 1; fi
+}
+
+# enter_dir BASE STUDY: create BASE/<STUDY>_scaling/{runtimes,plans} and change into it (the examples write the runtime
+# and plan files relative to the current directory)
+enter_dir() {
+    mkdir -p "$1/$2_scaling/runtimes" "$1/$2_scaling/plans"
+    cd "$1/$2_scaling" || exit 1
 }

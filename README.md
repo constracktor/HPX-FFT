@@ -121,8 +121,20 @@ Build the library and the tests (`compile.sh`, `compile_tests.sh`), then run `ct
 
 ## Benchmarks
 
-The scripts in `benchmark/` run the strong, weak and size scaling studies against the references, e.g.
-`./benchmark/distributed_3D_benchmark.sh measure scatter lci` (the drivers run on the buran login host or inside a buran job).
+The drivers in `benchmark/` run on the buran login host (or inside a buran job) and compare HPX-FFT with FFTW, P3DFFT++ and
+heFFT. Run them from the repository root, e.g. `./benchmark/distributed_3D_benchmark.sh measure scatter lci`.
+
+| Driver | Studies |
+|---|---|
+| `distributed_3D_benchmark.sh <plan> <collective> <parcelport>` | strong, weak and size scaling of the slab and pencil decomposition |
+| `distributed_benchmark.sh <plan> <collective> <parcelport>` | the same for 2D |
+| `shared_3D_benchmark.sh <plan>`, `shared_benchmark.sh <plan>` | strong, weak and size scaling in shared memory |
+| `message_3D_benchmark.sh <collective> <parcelport>`, `message_benchmark.sh` | message size scaling on two nodes |
+
+- `STUDIES=strong,weak,size` selects the studies, `LOOP` the number of runs per configuration (default 10).
+- `SMOKE=1` runs small sizes once, `DRY_RUN=1` only prints the launch lines. Use them to check the scripts after a change.
+- The distributed results of a parcelport are written to `distributed_benchmark_on_buran/<parcelport>/`. The references do not
+  depend on the parcelport and go to `distributed_benchmark_on_buran/reference/`; `REFERENCES=0` skips them.
 
 ## More documentation
 
