@@ -159,14 +159,3 @@ We specifically thank the follow contributors:
   publisher={Springer Nature}
 }
 ```
-or
-```
-@techreport{haefner2026hpxfft,
-  author      = {Heiko H{\"a}fner and Alexander Strack},
-  title       = {{HPXFFT}: A Three-Dimensional {FFT} Framework Using Asynchronous Parallel Computation},
-  institution = {Institute of Parallel and Distributed Systems, University of Stuttgart},
-  type        = {Project Report},
-  address     = {Stuttgart, Germany},
-  year        = {2026}
-}
-```
