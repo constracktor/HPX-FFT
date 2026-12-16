@@ -44,7 +44,7 @@ if [ -z "$PARCELPORT" ]; then
     echo "Usage: message_benchmark.sh scatter/all_to_all tcp/mpi/lci/lcw/openshmem/gasnet"
     exit 1
 fi
-# Check that it is one of the known parcelports (openshmem and gasnet need the HPX with all parcelports, see docs/parcelports.md)
+# Check that it is one of the known parcelports (openshmem and gasnet need the HPX with all parcelports)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/parcelport.sh"
 parcelport_check "$PARCELPORT" || exit 1
 ################################################################################

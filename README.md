@@ -112,25 +112,22 @@ srun --mpi=pmix -N 2  -n 96 heffte_mpi_3d           1   512  512 512  estimate  
 //              nodes ranks    prog              threads N_X N_Y N_Z  ndim      header
 srun --mpi=pmix -N 2  -n 4  p3dfft_mpi_omp          4   512  512 512   2          1
 ```
-All arguments and the 2D variants are described in [docs/reference-examples.md](docs/reference-examples.md).
+The 2D variants and the optional arguments are listed in the usage message of each program.
 
 ## Tests
 
 Build the library and the tests (`compile.sh`, `compile_tests.sh`), then run `ctest` in `test/build`
-(`ctest -E '^dist_'` runs only the unit tests). See [docs/tests.md](docs/tests.md).
+(`ctest -E '^dist_'` runs only the unit tests).
 
 ## Benchmarks
 
 The scripts in `benchmark/` run the strong, weak and size scaling studies against the references, e.g.
-`./benchmark/distributed_3D_benchmark.sh measure scatter lci` (the drivers run on the buran login host or inside a buran job). See [docs/benchmarks.md](docs/benchmarks.md).
+`./benchmark/distributed_3D_benchmark.sh measure scatter lci` (the drivers run on the buran login host or inside a buran job).
 
 ## More documentation
 
-- [docs/problem-sizes.md](docs/problem-sizes.md): input layout, divisibility, transposed output, buffer pool
+- [docs/problem-sizes.md](docs/problem-sizes.md): input layout, divisibility, transposed output
 - [docs/wisdom.md](docs/wisdom.md): FFTW wisdom
-- [docs/reference-examples.md](docs/reference-examples.md): FFTW, P3DFFT++ and heFFT examples
-- [docs/parcelports.md](docs/parcelports.md): MPI parcelport, HPX with all six parcelports
-- [docs/tests.md](docs/tests.md), [docs/benchmarks.md](docs/benchmarks.md)
 
 ## License
 
