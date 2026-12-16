@@ -39,12 +39,13 @@ if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
     ARGUMENTS="--nx=$BASE_SIZE --ny=$BASE_SIZE --nz=$BASE_SIZE --plan="estimate" --run=$4"
 fi
 # Message size scaling loop on 2 nodes
-echo 'Submiting warmup:' $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
-$COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS --header=true
+# the first launch writes the header (the examples warm up internally, no extra warm-up launch: it would add a row)
+HEADER="--header=true"
 for (( j=0; j<$LOOP; j=j+1 ))
 do
     echo 'Submiting:' $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
-    $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS
+    $COMMAND $EXECUTABLE $ARGUMENTS $PARCELPORTS $HEADER
+    HEADER=""
 done
 for (( i=2; i<=2**$POW_STOP; i=i*2 ))
 do
