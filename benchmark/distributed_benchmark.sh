@@ -77,6 +77,8 @@ SIZE_POW_STOP=$(bench_value SIZE_POW_STOP 14 7)
 RESULT_BASE=$TOP_DIR/distributed_benchmark_on_$PARTITION
 RESULT_DIR=${RESULT_DIR:-$RESULT_BASE/$PARCELPORT}
 REFERENCE_DIR=${REFERENCE_DIR:-$RESULT_BASE/reference}
+RESULT_DIR=$(realpath -m "$RESULT_DIR")      # the studies cd into their directories: keep the paths absolute
+REFERENCE_DIR=$(realpath -m "$REFERENCE_DIR")
 SCRIPT_DIR=$TOP_DIR/benchmark/sbatch_scripts
 
 ################################################################################
@@ -89,7 +91,7 @@ if want_study strong; then
     $SCRIPT_DIR/run_hpxfft_strong_distributed.sh \
       $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $STRONG_SIZE $COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
   done
-  if references_wanted $REFERENCE_DIR strong; then
+  if references_wanted $REFERENCE_DIR strong 2d; then
     enter_dir $REFERENCE_DIR strong
     for EXE in "${FFTW_EXECUTABLES[@]}"; do
       echo "Running executable: $EXE"
@@ -102,6 +104,7 @@ if want_study strong; then
       $SCRIPT_DIR/run_heffte_strong_distributed.sh \
         $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $STRONG_SIZE $HEFFTE_RANKS_PER_NODE $LOOP $PARTITION
     done
+    references_done $REFERENCE_DIR strong 2d
   fi
 fi
 
@@ -115,7 +118,7 @@ if want_study weak; then
     $SCRIPT_DIR/run_hpxfft_weak_distributed.sh \
       $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $WEAK_SIZE $COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
   done
-  if references_wanted $REFERENCE_DIR weak; then
+  if references_wanted $REFERENCE_DIR weak 2d; then
     enter_dir $REFERENCE_DIR weak
     for EXE in "${FFTW_EXECUTABLES[@]}"; do
       echo "Running executable: $EXE"
@@ -128,6 +131,7 @@ if want_study weak; then
       $SCRIPT_DIR/run_heffte_weak_distributed.sh \
         $EXE $FFTW_PLAN $START_NODES_POW $NODES_POW $WEAK_SIZE $HEFFTE_RANKS_PER_NODE $LOOP $PARTITION
     done
+    references_done $REFERENCE_DIR weak 2d
   fi
 fi
 
@@ -141,7 +145,7 @@ if want_study size; then
     $SCRIPT_DIR/run_hpxfft_size_distributed.sh \
       $EXE $FFTW_PLAN $SIZE_NODES $SIZE_POW_START $SIZE_POW_STOP $COLLECTIVE $THREADS $LOOP $PARTITION $PARCELPORT
   done
-  if references_wanted $REFERENCE_DIR size; then
+  if references_wanted $REFERENCE_DIR size 2d; then
     enter_dir $REFERENCE_DIR size
     for EXE in "${FFTW_EXECUTABLES[@]}"; do
       echo "Running executable: $EXE"
@@ -154,5 +158,6 @@ if want_study size; then
       $SCRIPT_DIR/run_heffte_size_distributed.sh \
         $EXE $FFTW_PLAN $SIZE_NODES $SIZE_POW_START $SIZE_POW_STOP $HEFFTE_RANKS_PER_NODE $LOOP $PARTITION
     done
+    references_done $REFERENCE_DIR size 2d
   fi
 fi

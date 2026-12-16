@@ -52,6 +52,7 @@ fi
 # Run benchmarks
 ################################################################################
 RESULT_DIR=${RESULT_DIR:-$TOP_DIR/shared_benchmark_on_$PARTITION}
+RESULT_DIR=$(realpath -m "$RESULT_DIR")      # the studies cd into their directories: keep the path absolute
 SCRIPT_DIR=$TOP_DIR/benchmark/sbatch_scripts
 
 if want_study strong; then

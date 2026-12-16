@@ -52,6 +52,7 @@ parcelport_check "$PARCELPORT" || exit 1
 # Run benchmarks
 ################################################################################
 RESULT_DIR=${RESULT_DIR:-$TOP_DIR/message_benchmark_on_$PARTITION/$PARCELPORT}
+RESULT_DIR=$(realpath -m "$RESULT_DIR")      # the studies cd into their directories: keep the path absolute
 SCRIPT_DIR=$TOP_DIR/benchmark/sbatch_scripts
 
 ################################################################################

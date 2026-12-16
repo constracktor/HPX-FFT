@@ -3,8 +3,9 @@
 # DRY_RUN=1   print the launch lines but start nothing (srun, sbatch and launch_in_allocation.sh are skipped)
 # SMOKE=1     small preset for a quick check of all scripts: 1 run per configuration and small sizes (bench_value)
 # STUDIES     comma separated list of the studies a driver runs (strong, weak, size, message), default: all
-# REFERENCES  auto (default): run the references (FFTW, P3DFFT++, heFFT) of a study only if $REFERENCE_DIR has no results of
-#             it yet, 1: always run them, 0: never (they do not depend on the parcelport, so one run is enough)
+# REFERENCES  auto (default): run the references (FFTW, P3DFFT++, heFFT) of a study unless an earlier complete run of this
+#             driver marked them done in $REFERENCE_DIR (they do not depend on the parcelport, so one run is enough),
+#             1: always run them, 0: never. SMOKE and DRY_RUN runs set no marker.
 
 if [[ "${DRY_RUN:-0}" == "1" ]]; then
     srun() { echo "DRY srun $*"; }
@@ -23,17 +24,24 @@ bench_value() {
 # want_study NAME: true if the study is in STUDIES
 want_study() { [[ ",${STUDIES:-strong,weak,size,message}," == *",$1,"* ]]; }
 
-# references_wanted DIR STUDY: true if the references of the study are to be run (see REFERENCES)
+# references_wanted DIR STUDY TAG: true if the references of the study are to be run (see REFERENCES). With auto they are
+# skipped once references_done wrote the marker of this driver (TAG, e.g. 3d or 2d) for the study.
 references_wanted() {
     case "${REFERENCES:-auto}" in
         1) return 0 ;;
         0) return 1 ;;
     esac
-    if compgen -G "$1/$2_scaling/runtimes/*.txt" >/dev/null; then
-        echo "References: $2 results exist in $1, skipped (REFERENCES=1 runs them again)"
+    if [[ -e "$1/$2_scaling/.references_done_$3" ]]; then
+        echo "References: $2 ($3) done earlier in $1, skipped (REFERENCES=1 runs them again)"
         return 1
     fi
     return 0
+}
+
+# references_done DIR STUDY TAG: marks the references of the study as done (not for SMOKE and DRY_RUN, whose results are no
+# reference), so a run that was killed half way is not skipped the next time
+references_done() {
+    if [[ "${SMOKE:-0}" != "1" && "${DRY_RUN:-0}" != "1" ]]; then touch "$1/$2_scaling/.references_done_$3"; fi
 }
 
 # numa_setup DEFAULT: sets NUMA to "numactl --interleave=all" if NUMA_INTERLEAVE (default DEFAULT) is 1. Pages that one
@@ -50,7 +58,7 @@ numa_setup() {
 # $WISDOM_DIR (default $PWD/wisdom, shared file system for multi-node runs) and the repeats load it. WISDOM=0 disables it.
 wisdom_setup() {
     if [[ "${WISDOM:-1}" == "1" && "$1" != "estimate" ]]; then
-        export FFTW_WISDOM_DIR="${WISDOM_DIR:-$PWD/wisdom}"
+        export FFTW_WISDOM_DIR="$(realpath -m "${WISDOM_DIR:-$PWD/wisdom}")"
     fi
 }
 
