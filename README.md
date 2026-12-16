@@ -26,9 +26,6 @@ spack install heffte@2.4.1 +fftw
 The environments in `spack-repo/environments` install the requirements at once, e.g.
 `spack env create hpxfft_x86_buran spack-repo/environments/hpxfft_x86_buran.yaml`.
 
-The distributed tests need the `tcp` parcelport. For the MPI parcelport and HPX builds with LCW, OpenSHMEM and GASNet see
-[docs/parcelports.md](docs/parcelports.md).
-
 ## How to Compile
 
 The scripts load GCC 14.2.0 and activate the spack environment on buran and nasrin; elsewhere they use the current
