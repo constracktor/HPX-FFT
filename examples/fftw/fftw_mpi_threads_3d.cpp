@@ -1,7 +1,9 @@
 #include "fftw3-mpi.h"
 #include "first_touch.hpp"
 #include "wisdom_mpi.hpp"
+#include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -34,6 +36,8 @@ int main(int argc, char *argv[])
     int n_threads = std::stoi(argv[1]);
     bool print_header = std::stoi(argv[6]);
     std::string wisdom_file = argc > 7 ? argv[7] : "";
+    // 8th argument: 1 = the result stays transposed (FFTW_MPI_TRANSPOSED_OUT, one global transpose less), default 0
+    const bool transposed_out = argc > 8 && std::stoi(argv[8]) != 0;
     // FFT dimension parameters
     const std::uint32_t dim_c_x = std::stoi(argv[2]);  // N_X;
     const std::uint32_t dim_c_y = std::stoi(argv[3]);  // N_Y;
@@ -85,21 +89,25 @@ int main(int argc, char *argv[])
         fftw_plan_with_nthreads(n_threads);
     }
     // get local data size and allocate
-    size_local = fftw_mpi_local_size_3d(dim_c_x, dim_c_y, dim_r_z, comm, &local_n0, &local_0_start);
+    std::ptrdiff_t local_n1, local_1_start;
+    size_local = transposed_out ? fftw_mpi_local_size_3d_transposed(
+                                      dim_c_x, dim_c_y, dim_r_z, comm, &local_n0, &local_0_start, &local_n1, &local_1_start)
+                                : fftw_mpi_local_size_3d(dim_c_x, dim_c_y, dim_r_z, comm, &local_n0, &local_0_start);
     vector input(2 * size_local);
 
     ////////////////////////////////////////////////////////////////
     // FFTW plan
     MPI_Barrier(comm);
     wisdom_file = fftw_wisdom::file_name(
-        wisdom_file, "fftw_mpi_threads_3d", plan_flag, { dim_c_x, dim_c_y, dim_r_z }, n_ranks, n_threads);
+        wisdom_file, transposed_out ? "fftw_mpi_threads_3d_t" : "fftw_mpi_threads_3d", plan_flag, { dim_c_x, dim_c_y, dim_r_z }, n_ranks, n_threads);
     if (!wisdom_file.empty())
     {
         fftw_wisdom::import_mpi(wisdom_file, comm);
     }
     auto start_plan_fftw_r2c = t.now();
     fftw_plan plan_r2c_3d = fftw_mpi_plan_dft_r2c_3d(
-        dim_c_x, dim_c_y, dim_r_z, input.data(), reinterpret_cast<fftw_complex *>(input.data()), comm, FFTW_PLAN_FLAG);
+        dim_c_x, dim_c_y, dim_r_z, input.data(), reinterpret_cast<fftw_complex *>(input.data()), comm,
+        FFTW_PLAN_FLAG | (transposed_out ? FFTW_MPI_TRANSPOSED_OUT : 0));
     MPI_Barrier(comm);
     auto stop_plan_fftw_r2c = t.now();
     runtimes["plan_fftw_r2c"] = duration(stop_plan_fftw_r2c - start_plan_fftw_r2c).count();
@@ -111,6 +119,8 @@ int main(int argc, char *argv[])
     ////////////////////////////////////////////////////////////////
     // Initialization
     // initialize row-wise from 0 with complex spacers at the end; every thread touches the rows it transforms
+    auto init_input = [&]()
+    {
     first_touch::for_each_row_block(
         std::size_t(local_n0),
         n_threads,
@@ -133,6 +143,24 @@ int main(int argc, char *argv[])
                 }
             }
         });
+    };
+
+    ////////////////////////////////////////////////////////////////
+    // Warm-up
+    // untimed warm-up executes (FFTW_WARMUP, default 1); the in-place input is initialized again before each
+    int warmup = 1;
+    if (const char *w = std::getenv("FFTW_WARMUP"))
+    {
+        warmup = std::max(0, std::atoi(w));
+    }
+    init_input();
+    for (int w = 0; w < warmup; ++w)
+    {
+        MPI_Barrier(comm);
+        fftw_execute(plan_r2c_3d);
+        MPI_Barrier(comm);
+        init_input();
+    }
 
     ////////////////////////////////////////////////////////////////
     // Computation
@@ -166,7 +194,7 @@ int main(int argc, char *argv[])
                   << std::endl;
         // store runtime and plan info
         std::ofstream runtime_file;
-        runtime_file.open("runtimes/runtimes_mpi_threads_3d.txt", std::ios_base::app);
+        runtime_file.open(transposed_out ? "runtimes/runtimes_mpi_threads_3d_t.txt" : "runtimes/runtimes_mpi_threads_3d.txt", std::ios_base::app);
         if (print_header)
         {
             runtime_file << "n_ranks;n_threads;n_x;n_y;n_z;plan;" << "planning;fftw_2d_r2c;plan_flops;\n";

@@ -93,8 +93,17 @@ class Hpx(CMakePackage, CudaPackage, ROCmPackage):
 
     variant(
         "networking",
-        values=any_combination_of("tcp", "mpi", "lci", "all").with_default("tcp"),
-        description="Support for networking through parcelports",
+        values=any_combination_of("tcp", "mpi", "lci", "lcw", "openshmem", "gasnet", "all").with_default("tcp"),
+        description="Support for networking through parcelports. all: tcp, mpi and lci. "
+        "lcw, openshmem and gasnet need HPX master (2.1 or newer).",
+    )
+    variant(
+        "gasnet_conduit",
+        default="ibv",
+        values=("ibv", "mpi", "udp", "smp"),
+        multi=False,
+        when="networking=gasnet",
+        description="GASNet conduit of the GASNet parcelport",
     )
 
     default_generic_coroutines = True
@@ -141,6 +150,25 @@ class Hpx(CMakePackage, CudaPackage, ROCmPackage):
     # HPX 2 needs LCI 2.0 or newer, which the lci package does not offer: HPX fetches it itself (HPX_WITH_FETCH_LCI)
     depends_on("lci", when="@:1 networking=lci")
     depends_on("lci", when="@:1 networking=all")
+
+    # LCW uses its MPI backend (HPX fetches LCW itself, HPX_WITH_FETCH_LCW)
+    depends_on("mpi", when="networking=lcw")
+    # OpenSHMEM parcelport: the OpenSHMEM of Open MPI over UCX (found with pkg-config, oshmem)
+    depends_on("openmpi +openshmem", when="networking=openshmem")
+    depends_on("ucx +thread_multiple", when="networking=openshmem")
+    depends_on("pkgconfig", type="build", when="networking=openshmem")
+    # GASNet parcelport: GASNet-EX in PAR mode with -fPIC (see the package hpx-gasnet)
+    for _conduit in ("ibv", "mpi", "udp", "smp"):
+        depends_on(
+            "hpxfft.hpx-gasnet conduits=" + _conduit,
+            when="networking=gasnet gasnet_conduit=" + _conduit,
+        )
+    depends_on("pkgconfig", type="build", when="networking=gasnet")
+    depends_on("mpi", when="networking=gasnet gasnet_conduit=mpi")
+    # the lcw, openshmem and gasnet parcelports are in HPX 2.1 (master), not in the releases up to 2.0
+    for _parcelport in ("lcw", "openshmem", "gasnet"):
+        conflicts("networking=" + _parcelport, when="@:2.0", msg="the " + _parcelport + " parcelport needs HPX master")
+        conflicts("networking=" + _parcelport, when="@stable", msg="the " + _parcelport + " parcelport needs HPX master")
 
     depends_on("cuda", when="+async_cuda")
 
@@ -284,6 +312,10 @@ class Hpx(CMakePackage, CudaPackage, ROCmPackage):
             ),
             self.define("HPX_WITH_PARCELPORT_LCI", spec.satisfies("networking=lci") or spec.satisfies("networking=all")),
             self.define("HPX_WITH_FETCH_LCI", spec.satisfies("@2:")),
+            self.define("HPX_WITH_PARCELPORT_LCW", spec.satisfies("networking=lcw")),
+            self.define("HPX_WITH_FETCH_LCW", spec.satisfies("networking=lcw")),
+            self.define("HPX_WITH_PARCELPORT_OPENSHMEM", spec.satisfies("networking=openshmem")),
+            self.define("HPX_WITH_PARCELPORT_GASNET", spec.satisfies("networking=gasnet")),
             self.define_from_variant("HPX_WITH_GENERIC_CONTEXT_COROUTINES", "generic_coroutines"),
             self.define("BOOST_ROOT", spec["boost"].prefix),
             self.define("HWLOC_ROOT", spec["hwloc"].prefix),
@@ -292,6 +324,12 @@ class Hpx(CMakePackage, CudaPackage, ROCmPackage):
             self.define("BUILD_SHARED_LIBS", True),
             self.define("HPX_DATASTRUCTURES_WITH_ADAPT_STD_TUPLE", False),
         ]
+
+        if spec.satisfies("networking=gasnet"):
+            args += [
+                self.define("HPX_WITH_PARCELPORT_GASNET_CONDUIT", spec.variants["gasnet_conduit"].value),
+                self.define("GASNet_ROOT", spec["hpx-gasnet"].prefix),
+            ]
 
         # Enable unity builds when available
         if spec.satisfies("@1.7:"):

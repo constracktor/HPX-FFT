@@ -2,6 +2,7 @@
 #define vector_3d_H_INCLUDED
 
 #include <hpx/serialization.hpp>
+#include "buffer_pool.hpp"
 
 namespace hpxfft::util
 {
@@ -91,13 +92,11 @@ struct vector_3d
     template <typename Archive>
     void load(Archive &ar, const unsigned int)
     {
+        const std::size_t old_size = size_;
         ar >> n_x_ >> n_y_ >> n_z_ >> size_;
-        delete[] values_;  // free any prior buffer (nullptr-safe)
-        values_ = nullptr;
-        if (size_ > 0)
-        {
-            values_ = new T[size_];
-        }
+        // free any prior buffer (nullptr-safe)
+        detail::buffer_free(values_, old_size);
+        values_ = detail::buffer_alloc<T>(size_);
         ar >> hpx::serialization::make_array(values_, size_);
     }
 
@@ -121,7 +120,7 @@ inline vector_3d<T>::vector_3d(std::size_t n_x, std::size_t n_y, std::size_t n_z
     n_y_ = n_y;
     n_z_ = n_z;
     size_ = n_x_ * n_y_ * n_z_;
-    values_ = new T[size_];
+    values_ = detail::buffer_alloc<T>(size_);
 
     for (std::size_t i = 0; i < size_; ++i)
     {
@@ -136,7 +135,7 @@ inline vector_3d<T>::vector_3d(std::size_t n_x, std::size_t n_y, std::size_t n_z
     n_y_ = n_y;
     n_z_ = n_z;
     size_ = n_x_ * n_y_ * n_z_;
-    values_ = new T[size_];
+    values_ = detail::buffer_alloc<T>(size_);
 }
 
 template <typename T>
@@ -146,7 +145,7 @@ inline vector_3d<T>::vector_3d(std::size_t n_x, std::size_t n_y, std::size_t n_z
     n_y_ = n_y;
     n_z_ = n_z;
     size_ = n_x_ * n_y_ * n_z_;
-    values_ = new T[size_];
+    values_ = detail::buffer_alloc<T>(size_);
     std::fill(begin(), end(), v);
 }
 
@@ -158,7 +157,7 @@ inline vector_3d<T>::vector_3d(const vector_3d<T> &src) :
     n_y_(src.n_y_),
     n_z_(src.n_z_)
 {
-    values_ = (size_ > 0) ? new T[size_] : nullptr;
+    values_ = detail::buffer_alloc<T>(size_);
     std::copy(src.begin(), src.end(), begin());
 }
 
@@ -180,7 +179,7 @@ inline vector_3d<T>::vector_3d(vector_3d<T> &&mv) noexcept :
 template <typename T>
 inline vector_3d<T>::~vector_3d()
 {
-    delete[] values_;
+    detail::buffer_free(values_, size_);
 }
 
 template <typename T>
@@ -199,7 +198,7 @@ inline vector_3d<T> &vector_3d<T>::operator=(vector_3d<T> &&mv) noexcept
 {
     if (this != &mv)
     {
-        delete[] values_;
+        detail::buffer_free(values_, size_);
         values_ = mv.values_;
         size_ = mv.size_;
         n_x_ = mv.n_x_;

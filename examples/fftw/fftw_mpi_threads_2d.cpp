@@ -1,7 +1,9 @@
 #include "fftw3-mpi.h"
 #include "first_touch.hpp"
 #include "wisdom_mpi.hpp"
+#include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -110,6 +112,8 @@ int main(int argc, char *argv[])
     ////////////////////////////////////////////////////////////////
     // Initialization
     // initialize row-wise from 0 with complex spacers at the end; every thread touches the rows it transforms
+    auto init_input = [&]()
+    {
     first_touch::for_each_row_block(
         std::size_t(local_n0),
         n_threads,
@@ -129,6 +133,24 @@ int main(int argc, char *argv[])
                 }
             }
         });
+    };
+
+    ////////////////////////////////////////////////////////////////
+    // Warm-up
+    // untimed warm-up executes (FFTW_WARMUP, default 1); the in-place input is initialized again before each
+    int warmup = 1;
+    if (const char *w = std::getenv("FFTW_WARMUP"))
+    {
+        warmup = std::max(0, std::atoi(w));
+    }
+    init_input();
+    for (int w = 0; w < warmup; ++w)
+    {
+        MPI_Barrier(comm);
+        fftw_execute(plan_r2c_2d);
+        MPI_Barrier(comm);
+        init_input();
+    }
 
     ////////////////////////////////////////////////////////////////
     // Computation

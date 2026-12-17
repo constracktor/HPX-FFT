@@ -3,9 +3,11 @@
 #include "first_touch.hpp"
 #include "omp.h"
 #include "p3dfft.h"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <complex>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -65,8 +67,7 @@ int main(int argc, char *argv[])
     // P3DFFT++ setup
     setup();
 
-    // Scope all P3DFFT objects (ProcGrid/DataGrid/transform3D) so their
-    // destructors, which call MPI_Comm_free, run before MPI_Finalize().
+    // scope: the P3DFFT objects are destroyed before MPI_Finalize()
     {
         // Forward (real-to-complex) transform type
         int type_ids_f[3] = { R2CFFT_D, CFFT_FORWARD_D, CFFT_FORWARD_D };
@@ -123,7 +124,7 @@ int main(int argc, char *argv[])
         long int size_in = (long int) sdims1[0] * sdims1[1] * sdims1[2];
         long int size_out = (long int) sdims2[0] * sdims2[1] * sdims2[2];
 
-        // allocated without zero-filling; the pages are touched by the threads below and by P3DFFT
+        // no zero-filling: the threads below first-touch the pages
         std::vector<double, first_touch::default_init_allocator<double>> input(size_in);
         std::vector<double, first_touch::default_init_allocator<double>> output_storage(2 * std::size_t(size_out));
         complex_double *output = reinterpret_cast<complex_double *>(output_storage.data());
@@ -156,6 +157,24 @@ int main(int argc, char *argv[])
                 }
             });
 
+        // end of the initialization: the warm-up below is not part of it
+        auto stop_init_r2c = t.now();
+
+        ////////////////////////////////////////////////////////////////
+        // Warm-up
+        // untimed warm-up executes (FFTW_WARMUP, default 1)
+        int warmup = 1;
+        if (const char *w = std::getenv("FFTW_WARMUP"))
+        {
+            warmup = std::max(0, std::atoi(w));
+        }
+        for (int w = 0; w < warmup; ++w)
+        {
+            MPI_Barrier(comm);
+            trans_f.exec(input.data(), output, false);
+            MPI_Barrier(comm);
+        }
+
         ////////////////////////////////////////////////////////////////
         // Computation
         MPI_Barrier(comm);
@@ -164,7 +183,7 @@ int main(int argc, char *argv[])
         MPI_Barrier(comm);
         auto stop_r2c = t.now();
         runtimes["p3dfft_r2c"] = duration(stop_r2c - start_r2c).count();
-        runtimes["init_p3dfft_r2c"] = duration(start_r2c - stop_plan_r2c).count();
+        runtimes["init_p3dfft_r2c"] = duration(stop_init_r2c - stop_plan_r2c).count();
 
         ////////////////////////////////////////////////////////////////
         // Postprocessing

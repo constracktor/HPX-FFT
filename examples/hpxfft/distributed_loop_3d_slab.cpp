@@ -2,6 +2,7 @@
 #include "hpxfft/util/create_dir.hpp"      // for hpxfft::util::create_parent_dir
 #include "hpxfft/util/fftw_wisdom.hpp"     // for hpxfft::util::import_wisdom, hpxfft::util::export_wisdom
 #include "hpxfft/util/print_vector_3d.hpp"  // for hpxfft::util::print_vector_3d
+#include "zero_fill.hpp"
 #include <chrono>                           // for std::chrono::seconds
 #include <fstream>                          // for std::ofstream
 #include <hpx/hpx_init.hpp>
@@ -22,6 +23,7 @@ int hpx_main(hpx::program_options::variables_map &vm)
     bool print_result = vm["result"].as<bool>();
     bool print_header = vm["header"].as<bool>();
     bool transposed_out = vm["transposed_out"].as<bool>();
+    const int warmup = vm["warmup"].as<int>();
     // time measurement
     auto t = hpx::chrono::high_resolution_timer();
     // FFT dimension parameters
@@ -87,6 +89,19 @@ int hpx_main(hpx::program_options::variables_map &vm)
     if (!wisdom_file.empty() && !hpxfft::util::import_wisdom(wisdom_file) && hpx::get_locality_id() == 0)
     {
         std::cout << "No FFTW wisdom imported from " << wisdom_file << "\n";
+    }
+    // untimed warm-up transforms (--warmup, default 1)
+    for (int w = 0; w < warmup; ++w)
+    {
+        hpxfft::fft3D::distributed::vector_3d warm_vec(
+            n_x_local, dim_c_y, 2 * dim_c_z, hpxfft::fft3D::distributed::vector_3d::uninitialized);
+        zero_in_parallel(warm_vec, n_x_local);
+        hpxfft::fft3D::distributed::loop::slab warm;
+        warm.set_transposed_output(transposed_out);
+        warm.set_hierarchical_parameters(vm["hier_arity"].as<std::size_t>(), vm["hier_threshold"].as<std::size_t>());
+        hpx::distributed::barrier("Warm-up barrier " + std::to_string(w)).wait();
+        warm.initialize(std::move(warm_vec), run_flag, plan_flag, dim_r_z);
+        warm_vec = warm.fft_3d_r2c();
     }
     hpx::distributed::barrier("Starting Barrier").wait();
     auto start_total = t.now();
@@ -218,6 +233,9 @@ int main(int argc, char *argv[])
         value<std::string>()->default_value("scatter"),
         "Communication: scatter (default), all_to_all (direct exchange), all_to_all_routed, scatter_async, "
         "scatter_hierarchical")("header", value<bool>()->default_value(0), "Write runtime file header")(
+        "warmup",
+        value<int>()->default_value(1),
+        "Untimed transforms before the timed one (default: 1)")(
         "transposed_out",
         value<bool>()->default_value(0),
         "Skip the final transpose and keep the result in y-z-x layout (default: false)")(

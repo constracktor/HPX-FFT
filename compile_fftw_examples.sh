@@ -6,7 +6,11 @@ cd "${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}" || exit 
 ################################################################################
 # Config
 ################################################################################
-if command -v spack &> /dev/null; then
+if [[ -n "${HPX_ALL_PARCELPORTS_ROOT:-}" ]]; then
+    # HPX with the TCP, MPI, LCI, OpenSHMEM and GASNet parcelports and its dependencies (source its env.sh first)
+    echo "Using HPX and the dependencies from ${HPX_ALL_PARCELPORTS_ROOT}"
+    module load gcc/14.2.0
+elif command -v spack &> /dev/null; then
     echo "Spack command found, checking for environments..."
 
     # Get current hostname
@@ -16,7 +20,7 @@ if command -v spack &> /dev/null; then
 	module load gcc/14.2.0
 	# Check if the spack environment exists
 	HPXFFT_SPACK_ENV=hpxfft_x86_buran
-	if spack env list | grep -q "${HPXFFT_SPACK_ENV}"; then
+	if [[ -z "${SPACK_ENV:-}" ]] && spack env list | grep -q "${HPXFFT_SPACK_ENV}"; then
 	    echo "Found ${HPXFFT_SPACK_ENV} environment, activating it."
 	    spack env activate ${HPXFFT_SPACK_ENV}
 	fi
@@ -24,7 +28,7 @@ if command -v spack &> /dev/null; then
 	module load gcc/14.2.0
 	# Check if the spack environment exists
 	HPXFFT_SPACK_ENV=hpxfft_x86_nasrin
-	if spack env list | grep -q "${HPXFFT_SPACK_ENV}"; then
+	if [[ -z "${SPACK_ENV:-}" ]] && spack env list | grep -q "${HPXFFT_SPACK_ENV}"; then
 	    echo "Found ${HPXFFT_SPACK_ENV} environment, activating it."
 	    spack env activate ${HPXFFT_SPACK_ENV}
 	fi
@@ -44,4 +48,3 @@ CMAKE_COMMAND=cmake
 rm -rf $BUILD_DIR && mkdir $BUILD_DIR && cd $BUILD_DIR
 $CMAKE_COMMAND .. -DCMAKE_BUILD_TYPE=Release
 make -j
-

@@ -16,21 +16,16 @@
 
 # Log Info
 pwd; hostname; date
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/common.sh"
 # Interleave the memory pages over the NUMA domains as a safety net: pages that one thread touches first would all sit in
 # one domain (up to 10x slower at large sizes). Disable with NUMA_INTERLEAVE=0.
-NUMA=""
-if [[ "${NUMA_INTERLEAVE:-1}" == "1" ]] && command -v numactl >/dev/null 2>&1; then
-    NUMA="numactl --interleave=all"
-fi
+numa_setup 1
 # FFTW wisdom: with measure/patient/exhaustive the first run of a configuration (example, size, threads, ranks) saves
 # its wisdom in $WISDOM_DIR and the repeats load it, so every repeat uses the same plans and does not plan again. The
 # directory must be on a shared file system for multi-node runs. Disable with WISDOM=0; estimate never uses wisdom.
-if [[ "${WISDOM:-1}" == "1" && "$2" != "estimate" ]]; then
-    export FFTW_WISDOM_DIR="${WISDOM_DIR:-$PWD/wisdom}"
-fi
+wisdom_setup "$2"
 # Pin OpenMP threads to cores (inside the CPUs Slurm gives each task)
-export OMP_PROC_BIND=close
-export OMP_PLACES=cores
+omp_pin
 # Parameters
 POW_START=$3
 POW_STOP=$4
@@ -39,11 +34,13 @@ LOOP=$6
 # Get run command
 COMMAND="srun -N 1 -n 1 -c $((2**POW_START)) $NUMA"
 EXECUTABLE=$1
-ARGUMENTS="$BASE_SIZE $BASE_SIZE $2"
+require_exe "$EXECUTABLE"
+# weak scaling: nx = BASE_SIZE x cores, ny (and nz) stay BASE_SIZE, so the work per core is constant
+ARGUMENTS="$((BASE_SIZE*2**POW_START)) $BASE_SIZE $2"
 if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
-    ARGUMENTS="$BASE_SIZE $BASE_SIZE $BASE_SIZE $2"
+    ARGUMENTS="$((BASE_SIZE*2**POW_START)) $BASE_SIZE $BASE_SIZE $2"
 fi
-# Strong scaling loop from 2^pow_start to 2^pow_stop cores
+# Weak scaling loop from 2^pow_start to 2^pow_stop cores
 $COMMAND $EXECUTABLE $((2**POW_START)) $ARGUMENTS 1 
 for (( j=1; j<$LOOP; j=j+1 ))
 do
@@ -52,7 +49,7 @@ done
 for (( i=2**($POW_START+1); i<=2**$POW_STOP; i=i*2 ))
 do
     COMMAND="srun -N 1 -n 1 -c $i $NUMA"
-    ARGUMENTS="$((BASE_SIZE*i)) $((BASE_SIZE*i)) $2"
+    ARGUMENTS="$((BASE_SIZE*i)) $BASE_SIZE $2"
     if [[ "$(basename "$EXECUTABLE")" == *"3d"* ]]; then
         ARGUMENTS="$((BASE_SIZE*i)) $((BASE_SIZE)) $BASE_SIZE $2"
     fi
