@@ -39,7 +39,8 @@ parcelport_setup() {
             else
                 COMMAND="srun --mpi=pmix -p $partition -N $nodes -n $((nodes * lpn)) --ntasks-per-node=$lpn -c $((threads / lpn)) --cpu-bind=cores $NUMA"
             fi
-            PARCELPORTS="--hpx:ini=hpx.parcel.mpi.enable=0 --hpx:ini=hpx.parcel.tcp.enable=0 --hpx:ini=hpx.parcel.lci.enable=0 --hpx:ini=hpx.parcel.$pp.enable=1"
+            # the priority makes it the default parcelport: HPX master (2.1) exits at start-up with lci as the only parcelport without it
+            PARCELPORTS="--hpx:ini=hpx.parcel.mpi.enable=0 --hpx:ini=hpx.parcel.tcp.enable=0 --hpx:ini=hpx.parcel.lci.enable=0 --hpx:ini=hpx.parcel.$pp.enable=1 --hpx:ini=hpx.parcel.$pp.priority=1000"
             # the LCW parcelport is only present in HPX builds with HPX_WITH_PARCELPORT_LCW; "!=" accepts a missing key
             if [[ "$pp" == "lcw" ]]; then
                 PARCELPORTS="$PARCELPORTS --hpx:ini=hpx.parcel.bootstrap=lcw"
