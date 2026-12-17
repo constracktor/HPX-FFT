@@ -30,8 +30,8 @@ The environments in `spack-repo/environments` install HPX, FFTW and P3DFFT++ at 
 
 ## How to Compile
 
-The scripts load GCC 14.2.0 and activate the spack environment on buran and nasrin; elsewhere they use the current
-environment. Run them from the repository root:
+The scripts load GCC 14.2.0 and activate the spack environment on buran and nasrin, unless a spack environment is
+already active; elsewhere they use the current environment. Run them from the repository root:
 
 | Script | Builds |
 |---|---|

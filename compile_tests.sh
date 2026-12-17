@@ -21,7 +21,7 @@ elif command -v spack &> /dev/null; then
 	LIB_DIR=lib64
 	# Check if the spack environment exists
 	HPXFFT_SPACK_ENV=hpxfft_x86_buran
-	if spack env list | grep -q "${HPXFFT_SPACK_ENV}"; then
+	if [[ -z "${SPACK_ENV:-}" ]] && spack env list | grep -q "${HPXFFT_SPACK_ENV}"; then
 	    echo "Found ${HPXFFT_SPACK_ENV} environment, activating it."
 	    spack env activate ${HPXFFT_SPACK_ENV}
 	fi
@@ -30,7 +30,7 @@ elif command -v spack &> /dev/null; then
 	LIB_DIR=lib64
 	# Check if the spack environment exists
 	HPXFFT_SPACK_ENV=hpxfft_x86_nasrin
-	if spack env list | grep -q "${HPXFFT_SPACK_ENV}"; then
+	if [[ -z "${SPACK_ENV:-}" ]] && spack env list | grep -q "${HPXFFT_SPACK_ENV}"; then
 	    echo "Found ${HPXFFT_SPACK_ENV} environment, activating it."
 	    spack env activate ${HPXFFT_SPACK_ENV}
 	fi
